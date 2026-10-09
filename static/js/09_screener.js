@@ -26,7 +26,7 @@
     const pagination = $("#screenerPagination");
     screenerBody.innerHTML = "";
     if (!rows.length) {
-      screenerBody.innerHTML = `<tr><td colspan="22" class="empty">沒有符合條件的股票</td></tr>`;
+      screenerBody.innerHTML = `<tr><td colspan="23" class="empty">沒有符合條件的股票</td></tr>`;
       pagination.style.display = "none";
       return;
     }
@@ -72,6 +72,14 @@
       tr.appendChild(levelTd);
       tr.appendChild(pctCell(r.ma20_slope_pct));
       tr.appendChild(pctCell(r.chip_bias_20));
+      const instTd = document.createElement("td");
+      if (r.institutional_recent_net_lots == null) {
+        instTd.textContent = "-";
+      } else {
+        instTd.className = r.institutional_recent_net_lots > 0 ? "pos" : r.institutional_recent_net_lots < 0 ? "neg" : "flat";
+        instTd.textContent = `${r.institutional_recent_net_lots > 0 ? "+" : ""}${r.institutional_recent_net_lots.toLocaleString("zh-TW")}`;
+      }
+      tr.appendChild(instTd);
       const holdersTd = textCell(r.holders_1000 != null ? `${r.holders_1000}` : "-");
       if (r.holders_1000 != null && !r.holders_reliable) {
         holdersTd.textContent += "（樣本少）";
@@ -176,17 +184,18 @@
 
   async function runScreener() {
     const pct = parseFloat($("#screenerPct").value);
-    const bollLevelThreshold = Number.isNaN(pct) ? 3 : pct;
+    const bollLevelThreshold = Number.isNaN(pct) ? 5 : pct;
     const trendDays = parseInt($("#screenerTrendDays").value, 10) || 10;
     const longTerm = $("#screenerLongTerm").checked;
     const minTradeValueWan = parseFloat($("#screenerMinTradeValue").value) || 0;
+    const institutionalDays = parseInt($("#screenerInstitutionalDays").value, 10) || 20;
     const btn = $("#runScreenerBtn");
     btn.disabled = true;
     const waitHint = longTerm ? "首次掃描含長期分析可能需要 30-90 秒…" : "首次掃描可能需要 30-60 秒…";
     screenerStatus.innerHTML = `<span class="spinner"></span>掃描全市場中，${waitHint}`;
-    screenerBody.innerHTML = `<tr><td colspan="22" class="empty">掃描中…</td></tr>`;
+    screenerBody.innerHTML = `<tr><td colspan="23" class="empty">掃描中…</td></tr>`;
     try {
-      const res = await fetch(`/api/screener?boll_level_threshold=${bollLevelThreshold}&trend_days=${trendDays}&long_term=${longTerm ? 1 : 0}&min_trade_value_wan=${minTradeValueWan}`);
+      const res = await fetch(`/api/screener?boll_level_threshold=${bollLevelThreshold}&trend_days=${trendDays}&long_term=${longTerm ? 1 : 0}&min_trade_value_wan=${minTradeValueWan}&institutional_lookback_days=${institutionalDays}`);
       const data = await res.json();
       screenerResults = data.results || [];
       screenerPage = 1;
@@ -197,7 +206,7 @@
         `掃描 ${data.candidates_scanned} 檔候選股，符合條件 ${screenerResults.length} 檔・更新於 ${data.generated_at}`;
     } catch (err) {
       screenerStatus.textContent = "掃描失敗，請稍後再試";
-      screenerBody.innerHTML = `<tr><td colspan="22" class="empty">掃描失敗</td></tr>`;
+      screenerBody.innerHTML = `<tr><td colspan="23" class="empty">掃描失敗</td></tr>`;
       console.error(err);
     } finally {
       btn.disabled = false;

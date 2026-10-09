@@ -6,6 +6,8 @@
 避免用到當下還沒發生的價格（look-ahead bias）。這是歷史資料的回溯統計，不代表未來報酬，
 也沒有考慮滑價、無法成交（跌停鎖死等）等實務限制。
 """
+import math
+import statistics
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -20,6 +22,10 @@ from market_data import (
 BACKTEST_BUY_FEE_PCT = 0.1425     # 買進手續費（券商折扣前，僅供估算）
 BACKTEST_SELL_FEE_PCT = 0.1425 + 0.3  # 賣出手續費 + 證交稅
 
+# Sharpe／Sortino 年化用：對應每種K線週期一年大約有幾根K棒。台股盤中交易時間
+# 09:00-13:30，一天約4.5小時；60分K、5分K依此換算，日K則用一年約252個交易日。
+BARS_PER_YEAR = {"daily": 252, "60m": round(252 * 4.5), "5m": round(252 * 4.5 * 12)}
+
 BACKTEST_STRATEGIES = {
     "ma_cross": "均線黃金/死亡交叉",
     "bollinger": "布林通道回歸（John Bollinger）",
@@ -27,6 +33,7 @@ BACKTEST_STRATEGIES = {
     "macd": "MACD 指標交叉（Gerald Appel）",
     "kd": "KD 隨機指標（George Lane）",
     "rsi": "RSI 相對強弱指標（J. Welles Wilder）",
+    "ma_trend_boll": "月線多頭 + 布林通道進出場",
 }
 
 
@@ -209,6 +216,48 @@ def _backtest_signals_rsi(closes, params):
     return signals, {"rsi_period": period, "rsi_buy": buy_th, "rsi_sell": sell_th}
 
 
+def _backtest_signals_ma_trend_boll(closes, params):
+    """跟 screeners.py「拉回低接」篩選器同一套邏輯，改寫成連續訊號版本：
+    月線（20日均線）先確認走平或上揚（不是明顯下彎的趨勢），才允許在布林下軌
+    或月線（中軌）附近承接進場；碰到布林上軌就出場，不額外判斷月線是否轉弱——
+    純粹是「多頭格局中低接、噴出上緣停利」的規則，跟其他策略一樣是對歷史K棒
+    型態的客觀統計，不是預測。"""
+    ma_period = max(2, int(params.get("boll_period", 20)))
+    k = float(params.get("boll_k", 2))
+    trend_days = max(1, int(params.get("trend_days", 10)))
+    flat_slope_pct = float(params.get("flat_slope_pct", -1.0))  # 月線斜率 >= 這個值才算走平或上揚
+
+    n = len(closes)
+    signals = [None] * n
+    ma = _ma_series(closes, ma_period)
+    used_params = {
+        "boll_period": ma_period, "boll_k": k,
+        "trend_days": trend_days, "flat_slope_pct": flat_slope_pct,
+    }
+    start = ma_period - 1 + trend_days
+    if n <= start:
+        return signals, used_params
+
+    for i in range(start, n):
+        if ma[i] is None or ma[i - trend_days] is None or ma[i - trend_days] == 0:
+            continue
+        slope_pct = (ma[i] - ma[i - trend_days]) / ma[i - trend_days] * 100
+        if slope_pct < flat_slope_pct:
+            continue  # 月線仍在明顯下彎，不進場
+
+        window = closes[i - ma_period + 1:i + 1]
+        mean = sum(window) / ma_period
+        sd = (sum((c - mean) ** 2 for c in window) / ma_period) ** 0.5
+        upper, lower = mean + k * sd, mean - k * sd
+        close = closes[i]
+
+        if close <= lower or close <= mean:
+            signals[i] = "buy"
+        elif close >= upper:
+            signals[i] = "sell"
+    return signals, used_params
+
+
 def _fetch_backtest_series(code, timeframe, months, days):
     if timeframe == "daily":
         rows = fetch_stock_daily_rows_for_chart(code, months=months)
@@ -225,6 +274,7 @@ def _min_bars_required(strategy, params):
         "macd": params.get("macd_slow", 26) + params.get("macd_signal", 9),
         "kd": params.get("kd_period", 9),
         "rsi": params.get("rsi_period", 14),
+        "ma_trend_boll": params.get("boll_period", 20) + params.get("trend_days", 10),
     }
     return min_bars_map[strategy] + 10
 
@@ -240,6 +290,8 @@ def _compute_backtest_signals(strategy, params, highs, lows, closes):
         return _backtest_signals_macd(closes, params)
     if strategy == "kd":
         return _backtest_signals_kd(highs, lows, closes, params)
+    if strategy == "ma_trend_boll":
+        return _backtest_signals_ma_trend_boll(closes, params)
     return _backtest_signals_rsi(closes, params)
 
 
@@ -265,15 +317,17 @@ def _simulate_backtest(dates, opens, closes, signals, initial_capital, include_f
             cash_after_fee = cash * (1 - buy_fee)
             shares = cash_after_fee / price
             cash = 0.0
-            entry = {"date": dates[i], "price": price}
+            entry = {"date": dates[i], "price": price, "cost": cash_after_fee}
         elif pending_signal == "sell" and shares > 0:
             price = opens[i]
             proceeds = shares * price * (1 - sell_fee)
-            ret_pct = (proceeds / (shares * entry["price"]) - 1) * 100 if entry else 0.0
+            cost = entry["cost"] if entry else proceeds
+            ret_pct = (proceeds / cost - 1) * 100 if cost else 0.0
             trades.append({
                 "buy_date": entry["date"], "buy_price": round(entry["price"], 2),
                 "sell_date": dates[i], "sell_price": round(price, 2),
                 "return_pct": round(ret_pct, 2),
+                "profit": round(proceeds - cost, 2),
             })
             cash = proceeds
             shares = 0.0
@@ -295,6 +349,67 @@ def _simulate_backtest(dates, opens, closes, signals, initial_capital, include_f
     }
 
 
+def _compute_summary_stats(equity_curve, trades, initial_capital, timeframe):
+    """從權益曲線／交易紀錄算出一組回測摘要統計：總報酬率、最大回撤、勝率、
+    平均單筆報酬、獲利因子（總獲利÷總虧損，越大代表賺的比賠的多很多）、
+    Sharpe／Sortino ratio（年化風險調整後報酬，同樣的報酬率但波動越小越好）。
+    Sharpe／Sortino 假設無風險利率＝0——台股沒有現成、穩定可查的無風險利率公開資料，
+    這是常見的簡化假設，對短線交易策略的排名影響通常很小。Sortino 只用下跌期間的
+    波動度當分母（不像 Sharpe 連上漲的波動都算進去），對報酬分布不對稱的交易策略
+    通常更能反映「真正該在意的風險」。"""
+    final_equity = equity_curve[-1]["equity"] if equity_curve else initial_capital
+    total_return_pct = (final_equity / initial_capital - 1) * 100 if initial_capital else 0.0
+
+    peak = -float("inf")
+    max_dd = 0.0
+    for pt in equity_curve:
+        peak = max(peak, pt["equity"])
+        if peak > 0:
+            max_dd = min(max_dd, (pt["equity"] - peak) / peak * 100)
+
+    win_trades = [t for t in trades if t["return_pct"] > 0]
+    win_rate = (len(win_trades) / len(trades) * 100) if trades else None
+    avg_return_pct = (sum(t["return_pct"] for t in trades) / len(trades)) if trades else None
+
+    gross_profit = sum(t["profit"] for t in trades if t["profit"] > 0)
+    gross_loss = -sum(t["profit"] for t in trades if t["profit"] < 0)
+    profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else None
+
+    # 逐K棒報酬率序列（含空手期間的0報酬——空手期間本身就是低波動、低報酬的一部分，
+    # 是策略真實風險特性的一環，不該從統計裡拿掉），拿來算 Sharpe/Sortino。
+    period_returns = []
+    for i in range(1, len(equity_curve)):
+        prev = equity_curve[i - 1]["equity"]
+        if prev > 0:
+            period_returns.append(equity_curve[i]["equity"] / prev - 1)
+
+    sharpe_ratio = None
+    sortino_ratio = None
+    if len(period_returns) >= 2:
+        bars_per_year = BARS_PER_YEAR.get(timeframe, 252)
+        mean_r = statistics.mean(period_returns)
+        std_r = statistics.stdev(period_returns)
+        if std_r > 0:
+            sharpe_ratio = round(mean_r / std_r * math.sqrt(bars_per_year), 2)
+        downside = [r for r in period_returns if r < 0]
+        if len(downside) >= 2:
+            downside_std = statistics.stdev(downside)
+            if downside_std > 0:
+                sortino_ratio = round(mean_r / downside_std * math.sqrt(bars_per_year), 2)
+
+    return {
+        "final_equity": round(final_equity, 2),
+        "total_return_pct": round(total_return_pct, 2),
+        "max_drawdown_pct": round(max_dd, 2),
+        "trade_count": len(trades),
+        "win_rate_pct": round(win_rate, 1) if win_rate is not None else None,
+        "avg_return_pct": round(avg_return_pct, 2) if avg_return_pct is not None else None,
+        "profit_factor": profit_factor,
+        "sharpe_ratio": sharpe_ratio,
+        "sortino_ratio": sortino_ratio,
+    }
+
+
 def _backtest_params_from_qs(qs):
     return {
         "short_period": int(qs.get("short_period", ["5"])[0]),
@@ -311,6 +426,8 @@ def _backtest_params_from_qs(qs):
         "rsi_period": int(qs.get("rsi_period", ["14"])[0]),
         "rsi_buy": float(qs.get("rsi_buy", ["30"])[0]),
         "rsi_sell": float(qs.get("rsi_sell", ["70"])[0]),
+        "trend_days": int(qs.get("trend_days", ["10"])[0]),
+        "flat_slope_pct": float(qs.get("flat_slope_pct", ["-1"])[0]),
     }
 
 
@@ -346,21 +463,14 @@ def run_backtest(code, timeframe="daily", months=24, days=30, strategy="ma_cross
     trades, equity_curve, open_position = sim["trades"], sim["equity_curve"], sim["open_position"]
 
     n = len(closes)
-    final_equity = equity_curve[-1]["equity"] if equity_curve else initial_capital
-    total_return_pct = (final_equity / initial_capital - 1) * 100
     buy_hold_return_pct = (closes[-1] / opens[0] - 1) * 100 if opens else 0.0
-
-    peak = -float("inf")
-    max_dd = 0.0
-    for pt in equity_curve:
-        peak = max(peak, pt["equity"])
-        if peak > 0:
-            dd = (pt["equity"] - peak) / peak * 100
-            max_dd = min(max_dd, dd)
-
-    win_trades = [t for t in trades if t["return_pct"] > 0]
-    win_rate = (len(win_trades) / len(trades) * 100) if trades else None
-    avg_return_pct = (sum(t["return_pct"] for t in trades) / len(trades)) if trades else None
+    # 給前端畫「策略 vs 買進持有」比較線用：同一段期間，如果一開始就整筆買進、抱到最後
+    # 不動作，資產會怎麼變化——跟策略的權益曲線同一組日期、同一個起始資金，才能疊在同一張圖比。
+    buy_hold_equity_curve = [
+        {"date": dates[i], "equity": round(initial_capital * closes[i] / opens[0], 2)}
+        for i in range(n)
+    ] if opens else []
+    stats = _compute_summary_stats(equity_curve, trades, initial_capital, timeframe)
 
     boll_bands = _bollinger_band_series(closes)
     candles = [{
@@ -378,16 +488,12 @@ def run_backtest(code, timeframe="daily", months=24, days=30, strategy="ma_cross
         "include_fee": include_fee,
         "period": {"from": dates[0], "to": dates[-1], "days": n},
         "initial_capital": round(initial_capital, 2),
-        "final_equity": round(final_equity, 2),
-        "total_return_pct": round(total_return_pct, 2),
         "buy_hold_return_pct": round(buy_hold_return_pct, 2),
-        "max_drawdown_pct": round(max_dd, 2),
-        "trade_count": len(trades),
-        "win_rate_pct": round(win_rate, 1) if win_rate is not None else None,
-        "avg_return_pct": round(avg_return_pct, 2) if avg_return_pct is not None else None,
+        **stats,
         "open_position": open_position,
         "trades": trades,
         "equity_curve": equity_curve,
+        "buy_hold_equity_curve": buy_hold_equity_curve,
         "candles": candles,
     }
 
@@ -416,27 +522,11 @@ def compare_backtest_strategies(code, timeframe="daily", months=24, days=30,
         signals, used_params = _compute_backtest_signals(strategy, params, highs, lows, closes)
         sim = _simulate_backtest(dates, opens, closes, signals, initial_capital, include_fee)
         trades, equity_curve = sim["trades"], sim["equity_curve"]
-
-        final_equity = equity_curve[-1]["equity"] if equity_curve else initial_capital
-        total_return_pct = (final_equity / initial_capital - 1) * 100
-        peak = -float("inf")
-        max_dd = 0.0
-        for pt in equity_curve:
-            peak = max(peak, pt["equity"])
-            if peak > 0:
-                max_dd = min(max_dd, (pt["equity"] - peak) / peak * 100)
-        win_trades = [t for t in trades if t["return_pct"] > 0]
-        win_rate = (len(win_trades) / len(trades) * 100) if trades else None
-        avg_return_pct = (sum(t["return_pct"] for t in trades) / len(trades)) if trades else None
+        stats = _compute_summary_stats(equity_curve, trades, initial_capital, timeframe)
 
         results.append({
             "strategy": strategy, "strategy_name": BACKTEST_STRATEGIES[strategy], "params": used_params,
-            "final_equity": round(final_equity, 2),
-            "total_return_pct": round(total_return_pct, 2),
-            "max_drawdown_pct": round(max_dd, 2),
-            "trade_count": len(trades),
-            "win_rate_pct": round(win_rate, 1) if win_rate is not None else None,
-            "avg_return_pct": round(avg_return_pct, 2) if avg_return_pct is not None else None,
+            **stats,
         })
 
     buy_hold_return_pct = (closes[-1] / opens[0] - 1) * 100 if opens else 0.0
@@ -449,6 +539,106 @@ def compare_backtest_strategies(code, timeframe="daily", months=24, days=30,
         "include_fee": include_fee,
         "buy_hold_return_pct": round(buy_hold_return_pct, 2),
         "results": results,
+    }
+
+
+def _param_grid(strategy, base_params):
+    """每種策略的參數搜尋網格——以現有預設值為中心，抓幾個有意義的候選值，
+    組合數刻意壓在幾十組以內（純 Python 迴圈逐組模擬，不用數值運算套件，
+    組合太多會跑很久）。"""
+    if strategy == "ma_cross":
+        return [{**base_params, "short_period": s, "long_period": l}
+                for s in (5, 10, 15) for l in (20, 30, 60) if s < l]
+    if strategy == "bollinger":
+        return [{**base_params, "boll_period": p, "boll_k": k}
+                for p in (10, 20, 30) for k in (1.5, 2, 2.5)]
+    if strategy == "breakout":
+        return [{**base_params, "breakout_period": p} for p in (10, 20, 40, 60)]
+    if strategy == "macd":
+        return [{**base_params, "macd_fast": f, "macd_slow": s, "macd_signal": 9}
+                for f in (8, 12) for s in (20, 26, 35) if f < s]
+    if strategy == "kd":
+        return [{**base_params, "kd_period": p, "kd_oversold": lo, "kd_overbought": hi}
+                for p in (9, 14) for lo in (20, 25) for hi in (75, 80)]
+    if strategy == "rsi":
+        return [{**base_params, "rsi_period": p, "rsi_buy": buy, "rsi_sell": sell}
+                for p in (9, 14, 21) for buy in (25, 30, 35) for sell in (65, 70, 75)]
+    if strategy == "ma_trend_boll":
+        return [{**base_params, "boll_k": k, "trend_days": td, "flat_slope_pct": fs}
+                for k in (1.5, 2, 2.5) for td in (5, 10, 20) for fs in (-2, -1, 0)]
+    return [base_params]
+
+
+def optimize_strategy(code, strategy, timeframe="daily", months=24, days=30,
+                       initial_capital=100000.0, include_fee=True, train_ratio=0.7):
+    """參數優化：樣本內（訓練期）挑參數、樣本外（測試期）驗證，不是直接挑「整段歷史
+    報酬率最高」的參數——那樣只是找到一組剛好「回頭看」對到這段歷史走勢的參數，
+    放到沒看過的資料（或真正的未來）大概率會失效，這是量化回測最常見的誤區
+    （curve fitting／參數過度配適）。做法：把歷史資料依時間切成前段訓練期（預設
+    70%）、後段測試期；在訓練期的資料上跑過一組參數網格，挑出訓練期報酬率最高的
+    組合；然後只在測試期（訓練時完全沒看過的資料）上，比較「這組訓練期挑出的最佳
+    參數」跟「原本的預設參數」誰的表現比較好——這才是比較誠實的驗證方式。
+    即使測試期也贏了預設參數，也只代表「這組參數在這段歷史的測試期比較有效」，
+    不保證真正的未來還會繼續有效，不是預測，更不是投資建議。"""
+    if strategy not in BACKTEST_STRATEGIES:
+        return {"error": f"unknown strategy: {strategy}"}
+    if timeframe not in ("daily", "60m", "5m"):
+        return {"error": f"unknown timeframe: {timeframe}"}
+
+    dates, opens, highs, lows, closes, volumes = _fetch_backtest_series(code, timeframe, months, days)
+    n = len(closes)
+    base_params = _backtest_params_from_qs({})
+    min_bars = _min_bars_required(strategy, base_params)
+    # 訓練期、測試期都要有足夠資料才跑得動這個策略，且樣本太小的話一兩筆交易就能
+    # 把報酬率沖到很誇張的數字，驗證沒有參考價值
+    if n < min_bars * 2:
+        return {"error": f"歷史資料不足（僅 {n} 根K棒），參數優化至少需要 {min_bars * 2} 根（訓練+測試各半），請拉長回測期間"}
+
+    split_idx = int(n * train_ratio)
+    split_idx = max(min_bars, min(split_idx, n - min_bars))
+
+    def run_slice(params, start, end):
+        signals, used_params = _compute_backtest_signals(strategy, params, highs, lows, closes)
+        sim = _simulate_backtest(
+            dates[start:end], opens[start:end], closes[start:end],
+            signals[start:end], initial_capital, include_fee,
+        )
+        stats = _compute_summary_stats(sim["equity_curve"], sim["trades"], initial_capital, timeframe)
+        return used_params, stats
+
+    grid = _param_grid(strategy, base_params)
+    in_sample_results = []
+    best = None
+    for params in grid:
+        try:
+            used_params, stats = run_slice(params, 0, split_idx)
+        except Exception:
+            continue
+        row = {"params": used_params, **stats}
+        in_sample_results.append(row)
+        if best is None or stats["total_return_pct"] > best["total_return_pct"]:
+            best = row
+
+    if best is None:
+        return {"error": "參數網格搜尋失敗，可能是資料量不足"}
+
+    _, optimized_oos_stats = run_slice(best["params"], split_idx, n)
+    default_params, default_oos_stats = run_slice(base_params, split_idx, n)
+
+    in_sample_results.sort(key=lambda r: r["total_return_pct"], reverse=True)
+
+    return {
+        "code": code, "strategy": strategy, "strategy_name": BACKTEST_STRATEGIES[strategy],
+        "timeframe": timeframe,
+        "train_period": {"from": dates[0], "to": dates[split_idx - 1], "days": split_idx},
+        "test_period": {"from": dates[split_idx], "to": dates[-1], "days": n - split_idx},
+        "grid_size": len(grid),
+        "best_params": best["params"],
+        "default_params": default_params,
+        "in_sample_best": {k: v for k, v in best.items() if k != "params"},
+        "out_of_sample_optimized": optimized_oos_stats,
+        "out_of_sample_default": default_oos_stats,
+        "top_in_sample_results": in_sample_results[:5],
     }
 
 

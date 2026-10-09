@@ -1,0 +1,148 @@
+# 台股分析工具 — 程式碼架構說明
+
+純 Python 標準庫 HTTP 伺服器（`server.py`）+ 純 Vanilla JS 前端（`static/`），不依賴任何第三方套件。
+後端依功能拆成多個模組，`server.py` 只負責路由；資料抓取跟排程更新已經分離（見下方「架構重點」）。
+
+---
+
+## 後端模組
+
+### `app_core.py` — 共用基礎設施
+所有其他模組都從這裡 import，本身不依賴任何自訂模組（避免循環 import）。
+- `fetch_json` / `fetch_text`：對外抓資料的唯一入口，內建三層保護：
+  - **URL 快取**（`OrderedDict` + LRU 上限，避免長時間運行後無限長大）
+  - **Single-flight**：同一個 URL 短時間內被多個請求同時查詢時，只有第一個真的去打，其他人排隊等結果，不會重複打上游
+  - **全域流量閥**（`threading.Semaphore`，預設同時最多 10 個對外請求，可用環境變數 `TST_OUTBOUND_CONCURRENCY` 調）——防止公開給多人使用時把證交所/櫃買中心的 CDN 打到限流（已經實測會被擋 307/428）
+- `cached_call`：跟上面同一套 single-flight 邏輯，但套用在「整包結果快取」的地方（例如選股篩選器的彙總結果），不是 URL 層級
+- `atomic_write_json`：寫暫存檔再 rename，本機快取檔案的標準寫法，避免高併發寫壞
+- `throttled_urlopen`：給沒有走 `fetch_json` 的少數地方（例如自己發 POST 的台指期）直接接流量閥
+
+### `scheduler.py` — 背景排程
+固定頻率更新「全市場共用資料」（不管誰查結果都一樣的那種），寫進自己的記憶體字典，
+API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量只取決於排程頻率，不隨使用者數增加。
+- `_JOBS`：18 項排程項目跟各自更新頻率（指數15秒、處置股/注意股30分鐘、大戶持股6小時…），對應各資料原本的更新頻率設計
+- `start()`：先讀本機持久化檔（`scheduler_state.json`）warm-start，只有缺漏或過期的項目才同步重抓，抓完才開始接受連線；之後開一條背景 thread 依各自頻率持續更新
+- 某一項資料更新失敗時保留上一次成功的結果繼續用，不會讓排程整條線掛掉
+- `stale_job_names()`：哪些項目超過2倍更新頻率還沒成功更新，給 `/api/health` 顯示，方便發現排程卡住
+
+### `market_data.py` — 市場原始資料
+即時報價、四大指數、個股日線/分鐘K、當日分時、股票代碼目錄、全市場快照。純資料抓取與格式轉換，不含選股邏輯。
+- `fetch_quotes_for_codes`：逐代碼快取（不是逐個查詢字串快取），不同使用者的觀察清單重疊時大幅提高命中率
+- `fetch_stock_daily_rows_for_chart`：Yahoo Finance 為主，用證交所當月資料補上 Yahoo 還沒回補的最近交易日
+- 個股資料一律先試 `.TW`（上市）再試 `.TWO`（上櫃）兩種 Yahoo 代碼後綴
+
+### `indicators.py` — 技術指標計算
+純計算函式，不含任何網路請求。
+- `compute_ma20_series`：20日均線序列
+- `compute_bollinger_now`：布林通道（上/中/下軌 + 目前位階）
+- `compute_volume_bias`：用「上漲日成交量－下跌日成交量」估算的籌碼傾向代理指標（不是真正的分點進出）
+
+### `patterns.py` — K棒型態辨識
+純計算函式，不含網路請求。
+- `detect_candlestick_patterns`：辨識常見K棒型態（吞噬、鎚子、流星等）
+- `analyze_volume_trend`：近期量能趨勢統計
+
+### `backtest.py` — 策略回測引擎
+六種技術面策略的訊號產生、進出場模擬、即時訊號判斷、多策略比較、觀察清單掃描。
+- 訊號都用「當根K棒收盤後算出，隔一根K棒開盤才進場/出場」模擬，避免 look-ahead bias
+- `BACKTEST_STRATEGIES`：ma_cross / bollinger / breakout / macd / kd / rsi
+- `run_live_signal`：日K會把「今天盤中還沒收盤」的即時報價併成臨時K棒，試算目前訊號
+- `scan_backtest_buy_signals`：批次掃描一組代碼（通常是觀察清單），**使用者輸入、沒有上限**——`server.py` 有加 150 檔上限，這裡本身也加了 60-120秒短TTL的 single-flight 結果快取（風險最高的端點之一，見下方架構重點）
+
+### `holders.py` — 大戶持股
+集保股權分散表，每週五更新。本機累積快照，跟上一週比較增減。
+- `fetch_tdcc_holders`：抓當週 TDCC 公開資料
+- `get_holder_data`：跟上一次快照比較，算出人數增減（剛開始用還沒跨過一次週報更新時，增減是 None）
+
+### `sector_flow.py` — 產業資金流向
+今日各產業成交值加權漲跌幅排行，以及本機累積快照做出的近期熱力圖（首頁那個 treemap）。
+- `fetch_sector_flow`：依「月營收彙總表」的產業別分類，逐股加權漲跌幅
+- `fetch_sector_stocks`：查某產業的所有成分股（首頁熱力圖點格子用）
+- `build_sector_flow_heatmap`：純讀本機快照檔，不含網路請求
+
+### `fundamentals.py` — 個股基本面
+月營收、單季EPS、本益比/殖利率/股價淨值比、本益比河流圖（合理價格帶）、重大訊息公告。
+- `fetch_stock_pe_history`：逐月請求本益比資料（ThreadPoolExecutor，約24個請求，每個快取24小時）
+- `compute_pe_band`：算出本益比河流圖的合理價格帶（低/中/高）
+
+### `disposition.py` — 處置股/注意股
+- `fetch_disposition_pullback_watch`：處置股裡，股價已經回檔到布林中線以下的清單（逐股掃描，已排進 scheduler）
+- `fetch_margin_data`：融資融券餘額（放空篩選要用的融券限額/餘額）
+
+### `screeners.py` — 選股篩選器
+三個篩選器，各自的彙總結果都用 `app_core.cached_call` 做「single-flight + TTL 快取」，
+避免快取過期瞬間被多個併發請求同時重算：
+- `run_screener`：拉回低接（布林下軌拉回 + 月線走平或上揚 / 處置回檔低接），最多掃 300 檔候選
+- `run_short_screener`：放空篩選（脫離布林上軌 + 隔天進處置）
+- `run_reversal_short_screener`：高點反轉黑K（衝高後拉回的早期轉弱訊號）
+- 三個函式都拆成 `run_X()`（快取包裝層）+ `_run_X_impl()`（實際運算），方便套用共用的快取邏輯
+
+### `news.py` — 重要新聞
+工商時報官網有反爬蟲擋掉直接抓取，改走 Google 新聞 RSS（`site:ctee.com.tw` 過濾），格式穩定。
+
+### `chips.py` — 個股籌碼分析
+三大法人買賣超歷史、融資融券每日增減、價籌背離判斷。這支是全專案裡上游請求量最大、
+also最容易被限流擋掉的模組，因此有額外的保護機制：
+- 三大法人/融資融券的**歷史**資料，證交所官方 OpenAPI 不支援查歷史日期，改用證交所/櫃買中心
+  網站自己在用的舊式端點（`www.twse.com.tw/rwd/...`、`www.tpex.org.tw/www/...`），逐日查詢
+- 上市（TWSE）跟上櫃（TPEx）是兩個不同資料來源、欄位也不同，先猜上市，第一批完全撲空才整批改查上櫃
+- `_fetch_batch`：平行抓一批交易日（`max_workers=4`，刻意壓低，避免觸發限流）
+- 本機小型快取檔（`institutional_snapshots.json`、`margin_history_snapshots.json`）只存「使用者實際查過的股票」那一列，不是整天全市場都存，檔案才不會養太大；重開伺服器也不用重查
+- `_fetch_json_with_retry`：307/428 限流時重試幾次，避免誤判成「這天沒資料」
+- `analyze_chip_divergence`：判斷期間內「股價方向」跟「三大法人籌碼方向」是否一致，判斷門檻依觀察天數開根號縮放（短線/長線都適用同一套邏輯，不會因為天數不同就變得太鬆或太緊）
+
+### `server.py` — HTTP 路由與啟動
+- `do_GET`：所有 `/api/*` 路由，Class A（全市場共用）資料改讀 `scheduler.get(...)`，
+  Class B（任意股票代碼）資料維持 on-demand 抓取（但底層都有 single-flight + 流量閥保護）
+- `_build_js_bundle`：前端 JS bundle 組好後快取在記憶體，key 是所有原始檔案裡最新的修改時間，
+  改了檔案自動重組，沒改就直接回傳快取
+- `/api/quote`：查詢前先過濾掉不在股票代碼目錄裡的代碼——證交所 MIS 批次報價 API 有個地雷，
+  整批代碼裡只要有一個不存在，會讓整批都查不到，不是只有那一個查不到
+- `main()`：啟動前先跑 `scheduler.start()`（同步預熱），確保伺服器開始接受連線前資料已經是熱的
+
+---
+
+## 前端
+
+`static/index.html` + `static/js/01_*.js` ~ `13_*.js`（+ `07b_`、`10b_` 補插的檔案）。
+這些 JS 檔案**不是獨立模組**——是同一個大 IIFE 拆開來方便維護，`01_core.js` 開頭 `(() => {`，
+`13_daily_watchlist_init.js` 結尾 `})()`，靠檔名字母排序串接回單一執行環境。
+`server.py` 的 `_build_js_bundle()` 在請求時把它們照順序串接成單一 `/app.js` 回應給瀏覽器。
+
+| 檔案 | 內容 |
+|---|---|
+| `01_core.js` | 共用工具（`$`、`escapeHtml`、`fmtNum`）、觀察清單、代碼自動完成、深淺色主題切換 |
+| `02_chart.js` | 走勢圖繪製、`selectStock`（選股票的統一入口） |
+| `03_intraday_pattern.js` | 日內模式分析 |
+| `04_kline_pattern.js` | K棒型態分析面板 |
+| `05_backtest.js` | 策略回測面板 |
+| `06_longscan.js` | 今日做多訊號掃描（觀察清單批次掃描） |
+| `07_fundamentals.js` | 基本面分析面板 |
+| `07b_chips.js` | 籌碼分析面板（含天數選擇器） |
+| `08_market_table.js` | 市場總覽表格 |
+| `09_screener.js` | 拉回低接選股篩選面板 |
+| `10_short_screener.js` | 放空篩選面板 |
+| `10b_reversal_screener.js` | 高點反轉黑K選股面板 |
+| `11_sector_flow.js` | 產業資金流向表格 + 熱力圖（treemap 演算法也在這） |
+| `12_modal_nav_dispwatch.js` | 彈窗系統核心（`openModal`/`closeModal`/`modalStack`）、導覽列、處置股回檔觀察、重要新聞 |
+| `13_daily_watchlist_init.js` | 明日觀察清單彙整、頁面初始化（排在最後，因為要等其他檔案的函式都定義好） |
+
+彈窗系統用 `modalHomes`（記住 DOM 節點原本位置）+ `modalStack`（支援巢狀彈窗，例如走勢圖裡開策略回測）。
+
+---
+
+## 架構重點（為什麼這樣設計）
+
+1. **資料抓取跟請求服務分離**：原本是「使用者每次操作都直接打上游」，改成「排程固定頻率更新 + 使用者只讀快取」。
+   這是把工具從「一人本機用」擴充成「可公開給多人用」時最關鍵的調整，細節見 git log 裡
+   `Scale for public multi-user hosting` 那個 commit。
+2. **Class A vs Class B 資料**：全市場共用資料（指數、篩選器結果…）可以排程預抓；任意股票代碼的資料
+   （個股走勢圖、籌碼分析）沒辦法整批預抓 2000+ 檔，維持 on-demand，但靠 single-flight + 全域流量閥
+   避免熱門股票被同時查詢時打爆上游。
+3. **上游資料源分兩類**：證交所正式 OpenAPI（`openapi.twse.com.tw`，有文件、格式穩定）跟證交所/櫃買
+   中心網站自己在用的舊式端點（`www.twse.com.tw/rwd/...`、`www.tpex.org.tw/www/...`，沒文件但格式穩定，
+   用在需要查「歷史日期」的地方，因為正式 OpenAPI 大多只回傳最新一天）。兩者都不需要 API Key。
+4. **故意不做的事**：券商分點進出（分點籌碼）沒有公開 JSON API，只有需要逐次網頁查詢的舊系統，
+   跟工商時報官網新聞一樣容易被反爬蟲擋掉——這支工具刻意不做這種容易忽然失效的爬蟲。
+5. **本機快取檔案**都是 JSON、`.gitignore` 排除（`*_snapshots.json`、`scheduler_state.json`），
+   重開機/重新部署不用重新累積，但也不會被誤 commit 進版控。

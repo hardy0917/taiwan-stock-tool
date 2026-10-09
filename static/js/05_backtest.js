@@ -1,4 +1,10 @@
   // ---------- 個股策略回測 ----------
+  function backtestRatioSpan(v) {
+    if (v === null || v === undefined) return "-";
+    const cls = v > 0 ? "up" : v < 0 ? "down" : "";
+    return `<span class="${cls}">${v > 0 ? "+" : ""}${v}</span>`;
+  }
+
   function backtestFieldsHtml(strategy) {
     if (strategy === "ma_cross") {
       return `
@@ -29,10 +35,18 @@
         <div class="bt-field"><label for="btKdOverbought">超買門檻(&gt;)</label><input type="number" id="btKdOverbought" value="80" min="60" max="95" step="1"></div>
       `;
     }
+    if (strategy === "rsi") {
+      return `
+        <div class="bt-field"><label for="btRsiPeriod">RSI週期(根)</label><input type="number" id="btRsiPeriod" value="14" min="3" max="60" step="1"></div>
+        <div class="bt-field"><label for="btRsiBuy">買進門檻(&lt;)</label><input type="number" id="btRsiBuy" value="30" min="5" max="45" step="1"></div>
+        <div class="bt-field"><label for="btRsiSell">賣出門檻(&gt;)</label><input type="number" id="btRsiSell" value="70" min="55" max="95" step="1"></div>
+      `;
+    }
     return `
-      <div class="bt-field"><label for="btRsiPeriod">RSI週期(根)</label><input type="number" id="btRsiPeriod" value="14" min="3" max="60" step="1"></div>
-      <div class="bt-field"><label for="btRsiBuy">買進門檻(&lt;)</label><input type="number" id="btRsiBuy" value="30" min="5" max="45" step="1"></div>
-      <div class="bt-field"><label for="btRsiSell">賣出門檻(&gt;)</label><input type="number" id="btRsiSell" value="70" min="55" max="95" step="1"></div>
+      <div class="bt-field"><label for="btTrendBollPeriod">布林週期(根)</label><input type="number" id="btTrendBollPeriod" value="20" min="5" max="120" step="1"></div>
+      <div class="bt-field"><label for="btTrendBollK">布林倍數(k)</label><input type="number" id="btTrendBollK" value="2" min="0.5" max="4" step="0.1"></div>
+      <div class="bt-field"><label for="btTrendDays">月線走勢確認(根)</label><input type="number" id="btTrendDays" value="10" min="3" max="60" step="1"></div>
+      <div class="bt-field"><label for="btFlatSlope">走平門檻%(&gt;=)</label><input type="number" id="btFlatSlope" value="-1" min="-10" max="5" step="0.5"></div>
     `;
   }
 
@@ -89,6 +103,7 @@
             <option value="macd">MACD 指標交叉（Gerald Appel）</option>
             <option value="kd">KD 隨機指標（George Lane）</option>
             <option value="rsi">RSI 相對強弱指標（J. Welles Wilder）</option>
+            <option value="ma_trend_boll">月線多頭 + 布林通道進出場</option>
           </select>
         </div>
         <div id="btParamFields" style="display:flex; gap:10px 16px;"></div>
@@ -112,8 +127,10 @@
         <button id="btRunBtn" class="primary" type="button">執行回測</button>
         <button id="btCompareBtn" type="button">🏆 比較所有策略</button>
         <button id="btLiveBtn" type="button">⚡ 即時訊號判斷</button>
+        <button id="btOptimizeBtn" type="button">🎯 參數優化（樣本外驗證）</button>
       </div>
       <div id="btLiveResult"></div>
+      <div id="btOptimizeResult"></div>
       <div id="btResults"><p class="empty">設定策略參數後按「執行回測」</p></div>
     `;
     return wrap;
@@ -152,6 +169,95 @@
     return box;
   }
 
+  function fmtParams(params) {
+    const labels = {
+      short_period: "短均線", long_period: "長均線", boll_period: "布林週期", boll_k: "布林倍數",
+      breakout_period: "突破週期", macd_fast: "快線EMA", macd_slow: "慢線EMA", macd_signal: "訊號線EMA",
+      kd_period: "KD週期", kd_oversold: "超賣門檻", kd_overbought: "超買門檻",
+      rsi_period: "RSI週期", rsi_buy: "買進門檻", rsi_sell: "賣出門檻",
+      trend_days: "月線走勢確認", flat_slope_pct: "走平門檻%",
+    };
+    return Object.entries(params).map(([k, v]) => `${labels[k] || k}=${v}`).join("・");
+  }
+
+  function buildOptimizeResultContent(data) {
+    const box = document.createElement("div");
+    box.className = "bt-optimize-box";
+
+    const note = document.createElement("p");
+    note.className = "note";
+    note.innerHTML =
+      `把整段歷史資料切成前後兩段：` +
+      `<strong>訓練期（${escapeHtml(data.train_period.from)} ~ ${escapeHtml(data.train_period.to)}，共${data.train_period.days}根）</strong>` +
+      `用來從 ${data.grid_size} 組候選參數裡挑出訓練期報酬率最高的一組；` +
+      `<strong>測試期（${escapeHtml(data.test_period.from)} ~ ${escapeHtml(data.test_period.to)}，共${data.test_period.days}根）</strong>` +
+      `是訓練時完全沒看過的資料，拿「訓練期挑出的最佳參數」跟「原本的預設參數」在這段資料上正面對決——` +
+      `<strong>測試期的結果才是比較誠實的參考</strong>，訓練期報酬率再高都可能只是剛好對到那段歷史的「事後諸葛」，不是真本事。`;
+    box.appendChild(note);
+
+    const better = (data.out_of_sample_optimized.total_return_pct ?? -Infinity) > (data.out_of_sample_default.total_return_pct ?? -Infinity);
+    const verdict = document.createElement("p");
+    verdict.className = `bt-live-verdict ${better ? "up" : "down"}`;
+    verdict.textContent = better
+      ? `✓ 這組最佳化參數在測試期（沒看過的資料）贏過預設參數，比較值得參考`
+      : `✗ 這組訓練期表現最好的參數，到測試期反而沒贏過（或打平）預設參數——這就是「樣本內最佳」不等於「樣本外有效」的常見陷阱，結果照實顯示，不是要騙你`;
+    box.appendChild(verdict);
+
+    const paramsP = document.createElement("p");
+    paramsP.className = "bt-live-meta";
+    paramsP.innerHTML = `<strong>最佳化參數：</strong>${escapeHtml(fmtParams(data.best_params))}　　<strong>預設參數：</strong>${escapeHtml(fmtParams(data.default_params))}`;
+    box.appendChild(paramsP);
+
+    const table = document.createElement("table");
+    const metricRow = (label, key, isPct, tip) => {
+      const o = data.out_of_sample_optimized[key];
+      const d = data.out_of_sample_default[key];
+      const fmtCell = (v) => {
+        if (v === null || v === undefined) return "-";
+        if (isPct) return `${v > 0 ? "+" : ""}${v}%`;
+        return v;
+      };
+      return `<tr><td style="text-align:left">${label}${tip ? infoIcon(tip) : ""}</td><td>${fmtCell(o)}</td><td>${fmtCell(d)}</td></tr>`;
+    };
+    table.innerHTML = `
+      <thead><tr><th style="text-align:left">指標（測試期）</th><th>最佳化參數</th><th>預設參數</th></tr></thead>
+      <tbody>
+        ${metricRow("總報酬率", "total_return_pct", true)}
+        ${metricRow("最大回撤", "max_drawdown_pct", true)}
+        ${metricRow("交易次數", "trade_count", false)}
+        ${metricRow("勝率", "win_rate_pct", true)}
+        ${metricRow("Sharpe ratio（年化）", "sharpe_ratio", false, "報酬拿波動度打折之後的分數，同樣報酬率過程越平穩分數越高，假設無風險利率為0。")}
+        ${metricRow("獲利因子", "profit_factor", false, "總獲利÷總虧損，越大代表賺的比賠的多很多。")}
+      </tbody>
+    `;
+    box.appendChild(table);
+
+    const h5 = document.createElement("h4");
+    h5.textContent = "訓練期候選參數排名（僅供參考，不代表測試期表現）";
+    box.appendChild(h5);
+    const topTable = document.createElement("table");
+    topTable.innerHTML = `
+      <thead><tr><th style="text-align:left">參數</th><th>訓練期總報酬率</th><th>訓練期Sharpe</th></tr></thead>
+      <tbody>
+        ${data.top_in_sample_results.map((r) => `
+          <tr>
+            <td style="text-align:left">${escapeHtml(fmtParams(r.params))}</td>
+            <td class="${r.total_return_pct > 0 ? "up" : r.total_return_pct < 0 ? "down" : ""}">${r.total_return_pct > 0 ? "+" : ""}${r.total_return_pct}%</td>
+            <td>${backtestRatioSpan(r.sharpe_ratio)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+    box.appendChild(topTable);
+
+    const disclaimer = document.createElement("p");
+    disclaimer.className = "disclaimer";
+    disclaimer.textContent = "參數優化是對歷史資料的統計搜尋，測試期贏過預設參數不代表真正的未來也會贏，更不是投資建議；訓練/測試期切分越短，結果越容易被單一段特殊走勢主導，建議搭配較長的回測期間（如5年以上）一起看。";
+    box.appendChild(disclaimer);
+
+    return box;
+  }
+
   function buildCompareTable(data, onPickStrategy) {
     const wrap = document.createElement("div");
     const note = document.createElement("p");
@@ -163,11 +269,11 @@
 
     const table = document.createElement("table");
     table.innerHTML = `
-      <thead><tr><th>策略</th><th>總報酬率</th><th>最大回撤</th><th>交易次數</th><th>勝率</th><th>平均每筆</th></tr></thead>
+      <thead><tr><th>策略</th><th>總報酬率</th><th>最大回撤</th><th>交易次數</th><th>勝率</th><th>平均每筆</th><th>Sharpe${infoIcon("風險調整後報酬（年化），同樣報酬率過程越平穩分數越高，假設無風險利率為0")}</th><th>獲利因子${infoIcon("總獲利÷總虧損，越大代表賺的比賠的多很多")}</th></tr></thead>
       <tbody>
         ${data.results.map((r, i) => {
           if (r.error) {
-            return `<tr data-strategy="${escapeHtml(r.strategy)}"><td>${escapeHtml(r.strategy_name)}</td><td colspan="5" class="empty">${escapeHtml(r.error)}</td></tr>`;
+            return `<tr data-strategy="${escapeHtml(r.strategy)}"><td>${escapeHtml(r.strategy_name)}</td><td colspan="7" class="empty">${escapeHtml(r.error)}</td></tr>`;
           }
           const retClass = r.total_return_pct > 0 ? "up" : r.total_return_pct < 0 ? "down" : "";
           return `
@@ -178,6 +284,8 @@
               <td>${r.trade_count}</td>
               <td>${r.win_rate_pct === null ? "-" : r.win_rate_pct + "%"}</td>
               <td>${r.avg_return_pct === null ? "-" : (r.avg_return_pct > 0 ? "+" : "") + r.avg_return_pct + "%"}</td>
+              <td>${backtestRatioSpan(r.sharpe_ratio)}</td>
+              <td>${r.profit_factor === null ? "-" : r.profit_factor}</td>
             </tr>
           `;
         }).join("")}
@@ -190,110 +298,149 @@
     return wrap;
   }
 
-  function buildEquitySvg(curve, initialCapital) {
-    const w = 900, h = 160, pad = 4;
-    if (!curve.length) return "";
-    const values = curve.map((p) => p.equity);
-    let min = Math.min(...values, initialCapital);
-    let max = Math.max(...values, initialCapital);
-    if (min === max) { min -= 1; max += 1; }
-    const x = (i) => pad + (i / (curve.length - 1 || 1)) * (w - pad * 2);
-    const y = (v) => h - pad - ((v - min) / (max - min)) * (h - pad * 2);
-    const points = curve.map((p, i) => `${x(i).toFixed(1)},${y(p.equity).toFixed(1)}`).join(" ");
-    const baseY = y(initialCapital).toFixed(1);
-    return `
-      <svg class="bt-equity-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-        <line x1="${pad}" y1="${baseY}" x2="${w - pad}" y2="${baseY}" stroke="var(--text-muted)" stroke-width="1" stroke-dasharray="4,4"/>
-        <polyline points="${points}" fill="none" stroke="var(--series-1, var(--up))" stroke-width="1.6"/>
-      </svg>
-    `;
+  function rocToBusinessDay(d) {
+    // 回測資料的日期是民國年格式（如 "113/09/24"），+1911 轉西元年給 lightweight-charts 用
+    const [y, m, day] = d.split("/").map(Number);
+    return `${y + 1911}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   }
 
-  function buildBacktestCandleSvg(candles, trades, openPosition, showBollinger) {
-    const w = 900, h = 240, padTop = 10, padBottom = 22, padX = 6;
-    if (!candles.length) return "";
-    const n = candles.length;
-    const dateIndex = new Map();
-    candles.forEach((c, i) => dateIndex.set(c.date, i));
-    // 太多根K棒（例如長期間的分鐘K）逐根畫會很卡，退化成收盤價折線，買賣標記邏輯不變
-    const useLine = n > 1500;
-    const highs = candles.map((c) => c.high);
-    const lows = candles.map((c) => c.low);
-    const closes = candles.map((c) => c.close);
-    const hasBoll = showBollinger && candles.some((c) => c.boll_upper != null);
-    let min = Math.min(...(useLine ? closes : lows));
-    let max = Math.max(...(useLine ? closes : highs));
-    if (hasBoll) {
-      const bollVals = candles.flatMap((c) => [c.boll_upper, c.boll_lower]).filter((v) => v != null);
-      if (bollVals.length) { min = Math.min(min, ...bollVals); max = Math.max(max, ...bollVals); }
-    }
-    if (min === max) { min -= 1; max += 1; }
-    const padV = (max - min) * 0.08;
-    min -= padV; max += padV;
-    const x = (i) => padX + (i / (n - 1 || 1)) * (w - padX * 2);
-    const y = (v) => padTop + (1 - (v - min) / (max - min)) * (h - padTop - padBottom);
-
-    const parts = [];
-    if (hasBoll) {
-      const firstIdx = candles.findIndex((c) => c.boll_upper != null && c.boll_lower != null);
-      if (firstIdx >= 0) {
-        let fillPath = `M ${x(firstIdx).toFixed(1)} ${y(candles[firstIdx].boll_upper).toFixed(1)} `;
-        for (let i = firstIdx; i < n; i++) {
-          if (candles[i].boll_upper == null) break;
-          fillPath += `L ${x(i).toFixed(1)} ${y(candles[i].boll_upper).toFixed(1)} `;
-        }
-        for (let i = n - 1; i >= firstIdx; i--) {
-          if (candles[i].boll_lower == null) continue;
-          fillPath += `L ${x(i).toFixed(1)} ${y(candles[i].boll_lower).toFixed(1)} `;
-        }
-        parts.push(`<path d="${fillPath}Z" class="boll-fill"/>`);
-        const upperPts = candles.map((c, i) => c.boll_upper == null ? null : `${x(i).toFixed(1)},${y(c.boll_upper).toFixed(1)}`).filter(Boolean).join(" ");
-        const lowerPts = candles.map((c, i) => c.boll_lower == null ? null : `${x(i).toFixed(1)},${y(c.boll_lower).toFixed(1)}`).filter(Boolean).join(" ");
-        parts.push(`<polyline points="${upperPts}" class="boll-line"/>`);
-        parts.push(`<polyline points="${lowerPts}" class="boll-line"/>`);
-      }
-    }
-    if (useLine) {
-      const points = closes.map((c, i) => `${x(i).toFixed(1)},${y(c).toFixed(1)}`).join(" ");
-      parts.push(`<polyline points="${points}" fill="none" stroke="var(--series-1)" stroke-width="1.2"/>`);
-    } else {
-      const slotW = (w - padX * 2) / n;
-      const candleW = Math.max(1, Math.min(slotW * 0.6, 10));
-      candles.forEach((c, i) => {
-        const cx = x(i);
-        const dir = c.close > c.open ? "up" : c.close < c.open ? "down" : "flat";
-        parts.push(`<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${y(c.high).toFixed(1)}" y2="${y(c.low).toFixed(1)}" class="candle-wick ${dir}" stroke-width="1"/>`);
-        const bodyTop = y(Math.max(c.open, c.close));
-        const bodyBottom = y(Math.min(c.open, c.close));
-        parts.push(`<rect x="${(cx - candleW / 2).toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${candleW.toFixed(1)}" height="${Math.max(1, bodyBottom - bodyTop).toFixed(1)}" class="candle-body ${dir}"/>`);
+  function drawEquityCompareChart(container, strategyCurve, buyHoldCurve, initialCapital) {
+    // 兩條線都換算成「相對起始資金的報酬率%」再畫，不是原始資產金額——這樣不管
+    // 初始資金設多少，策略線跟買進持有線永遠在同一個尺度上，才疊得起來比較。
+    container.innerHTML = "";
+    if (!strategyCurve.length || !initialCapital) return;
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth, height: 160,
+      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
+      grid: { vertLines: { color: cssVar("--gridline") }, horzLines: { color: cssVar("--gridline") } },
+      rightPriceScale: { borderColor: cssVar("--border") },
+      timeScale: { borderColor: cssVar("--border"), fixLeftEdge: true, fixRightEdge: true },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
+    });
+    const toPct = (curve) => curve.map((p) => ({ time: rocToBusinessDay(p.date), value: (p.equity / initialCapital - 1) * 100 }));
+    const stratSeries = chart.addSeries(LightweightCharts.LineSeries, {
+      color: cssVar("--series-1"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+    });
+    stratSeries.setData(toPct(strategyCurve));
+    if (buyHoldCurve && buyHoldCurve.length === strategyCurve.length) {
+      const bhSeries = chart.addSeries(LightweightCharts.LineSeries, {
+        color: cssVar("--text-muted"), lineWidth: 1.3, lineStyle: LightweightCharts.LineStyle.Dashed,
+        priceLineVisible: false, lastValueVisible: false,
       });
+      bhSeries.setData(toPct(buyHoldCurve));
     }
+    chart.timeScale().fitContent();
+    watchChartResize(chart, container);
+    return chart;
+  }
 
-    const markerOffset = 9;
-    const addBuyMarker = (idx, label) => {
-      if (idx === undefined) return;
-      const cx = x(idx), cy = y(lows[idx]) + markerOffset;
-      parts.push(`<path d="M ${(cx - 5).toFixed(1)} ${(cy + 7).toFixed(1)} L ${(cx + 5).toFixed(1)} ${(cy + 7).toFixed(1)} L ${cx.toFixed(1)} ${(cy - 3).toFixed(1)} Z" class="bt-marker buy"><title>${escapeHtml(label)}</title></path>`);
-    };
-    const addSellMarker = (idx, label) => {
-      if (idx === undefined) return;
-      const cx = x(idx), cy = y(highs[idx]) - markerOffset;
-      parts.push(`<path d="M ${(cx - 5).toFixed(1)} ${(cy - 7).toFixed(1)} L ${(cx + 5).toFixed(1)} ${(cy - 7).toFixed(1)} L ${cx.toFixed(1)} ${(cy + 3).toFixed(1)} Z" class="bt-marker sell"><title>${escapeHtml(label)}</title></path>`);
-    };
-    for (const t of trades) {
-      addBuyMarker(dateIndex.get(t.buy_date), `買進 ${t.buy_date} @ ${t.buy_price}`);
-      addSellMarker(dateIndex.get(t.sell_date), `賣出 ${t.sell_date} @ ${t.sell_price}`);
-    }
-    if (openPosition) {
-      addBuyMarker(dateIndex.get(openPosition.buy_date), `買進(持有中) ${openPosition.buy_date} @ ${openPosition.buy_price}`);
-    }
+  function drawDrawdownChart(container, curve) {
+    // 回撤＝目前資產相對「歷史最高點」跌了幾%，永遠 <= 0，用面積圖畫出「曾經套牢多深」。
+    container.innerHTML = "";
+    if (!curve.length) return;
+    let peak = -Infinity;
+    const dd = curve.map((p) => {
+      peak = Math.max(peak, p.equity);
+      return { time: rocToBusinessDay(p.date), value: peak > 0 ? (p.equity - peak) / peak * 100 : 0 };
+    });
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth, height: 90,
+      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
+      grid: { vertLines: { color: cssVar("--gridline") }, horzLines: { color: cssVar("--gridline") } },
+      rightPriceScale: { borderColor: cssVar("--border") },
+      timeScale: { borderColor: cssVar("--border"), fixLeftEdge: true, fixRightEdge: true },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
+    });
+    const ddColor = hexAlpha(cssVar("--down"), "2e");
+    const series = chart.addSeries(LightweightCharts.BaselineSeries, {
+      baseValue: { type: "price", price: 0 },
+      topLineColor: cssVar("--down"), topFillColor1: ddColor, topFillColor2: ddColor,
+      bottomLineColor: cssVar("--down"), bottomFillColor1: ddColor, bottomFillColor2: ddColor,
+      lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false,
+    });
+    series.setData(dd);
+    chart.timeScale().fitContent();
+    watchChartResize(chart, container);
+    return chart;
+  }
 
-    [0, Math.floor((n - 1) / 2), n - 1].forEach((i) => {
-      const anchor = i === 0 ? "start" : i === n - 1 ? "end" : "middle";
-      parts.push(`<text x="${x(i).toFixed(1)}" y="${h - 6}" text-anchor="${anchor}" class="axis-label">${escapeHtml(candles[i].date)}</text>`);
+  function watchChartResize(chart, container) {
+    const resizeObserver = new ResizeObserver((entries) => {
+      const w = entries[0].contentRect.width;
+      if (w > 0) chart.applyOptions({ width: w });
+    });
+    resizeObserver.observe(container);
+    const originalRemove = chart.remove.bind(chart);
+    chart.remove = () => { resizeObserver.disconnect(); originalRemove(); };
+  }
+
+  function buildYearlyReturns(curve, initialCapital) {
+    // 逐筆權益曲線依「西元年」分組，取每年最後一筆對比前一年最後一筆（第一年對比初始資金），
+    // 算出逐年報酬率——日期是民國年格式（如 "113/09/24"），+1911 轉西元年。
+    if (!curve.length) return [];
+    const yearOf = (d) => 1911 + parseInt(d.split("/")[0], 10);
+    const lastEquityByYear = new Map();
+    for (const p of curve) lastEquityByYear.set(yearOf(p.date), p.equity);
+    const years = [...lastEquityByYear.keys()].sort((a, b) => a - b);
+    const out = [];
+    let prevEquity = initialCapital;
+    for (const y of years) {
+      const endEquity = lastEquityByYear.get(y);
+      out.push({ year: y, pct: prevEquity ? (endEquity / prevEquity - 1) * 100 : 0 });
+      prevEquity = endEquity;
+    }
+    return out;
+  }
+
+  function drawBacktestCandleChart(container, candles, trades, openPosition, showBollinger) {
+    container.innerHTML = "";
+    if (!candles.length) return null;
+
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth, height: 320,
+      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
+      grid: { vertLines: { color: cssVar("--gridline") }, horzLines: { color: cssVar("--gridline") } },
+      rightPriceScale: { borderColor: cssVar("--border") },
+      timeScale: {
+        borderColor: cssVar("--border"),
+        fixLeftEdge: true, fixRightEdge: true,
+        tickMarkFormatter: (time) => { const [, m, d] = time.split("-"); return `${parseInt(m, 10)}/${parseInt(d, 10)}`; },
+      },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
     });
 
-    return `<svg class="bt-candle-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${parts.join("")}</svg>`;
+    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+      upColor: cssVar("--up"), downColor: cssVar("--down"), borderVisible: false,
+      wickUpColor: cssVar("--up"), wickDownColor: cssVar("--down"),
+    });
+    candleSeries.setData(candles.map((c) => ({
+      time: rocToBusinessDay(c.date), open: c.open, high: c.high, low: c.low, close: c.close,
+    })));
+
+    const bollOpts = {
+      color: hexAlpha(cssVar("--text-muted"), "cc"), lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false,
+      visible: showBollinger,
+    };
+    const bollUpperSeries = chart.addSeries(LightweightCharts.LineSeries, bollOpts);
+    const bollLowerSeries = chart.addSeries(LightweightCharts.LineSeries, { ...bollOpts });
+    bollUpperSeries.setData(candles.filter((c) => c.boll_upper != null).map((c) => ({ time: rocToBusinessDay(c.date), value: c.boll_upper })));
+    bollLowerSeries.setData(candles.filter((c) => c.boll_lower != null).map((c) => ({ time: rocToBusinessDay(c.date), value: c.boll_lower })));
+
+    const markers = [];
+    for (const t of trades) {
+      markers.push({ time: rocToBusinessDay(t.buy_date), position: "belowBar", shape: "arrowUp", color: cssVar("--series-1") });
+      markers.push({ time: rocToBusinessDay(t.sell_date), position: "aboveBar", shape: "arrowDown", color: "#a855f7" });
+    }
+    if (openPosition) {
+      markers.push({ time: rocToBusinessDay(openPosition.buy_date), position: "belowBar", shape: "arrowUp", color: cssVar("--series-1") });
+    }
+    markers.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+    const seriesMarkers = LightweightCharts.createSeriesMarkers(candleSeries, markers);
+
+    chart.timeScale().fitContent();
+    watchChartResize(chart, container);
+    return { chart, candleSeries, bollUpperSeries, bollLowerSeries, seriesMarkers };
   }
 
   function buildBacktestResults(data) {
@@ -309,7 +456,7 @@
     wrap.appendChild(note);
 
     const candleH1 = document.createElement("h4");
-    candleH1.textContent = "K線圖（買賣點位標記）";
+    candleH1.textContent = "K線圖（買賣點位標記，圖上可滾輪縮放、拖曳平移）";
     wrap.appendChild(candleH1);
     const legend = document.createElement("div");
     legend.className = "bt-candle-legend";
@@ -323,13 +470,23 @@
     wrap.appendChild(legend);
     const candleWrap = document.createElement("div");
     candleWrap.className = "bt-candle-wrap";
-    const redrawCandles = () => {
-      const showBoll = legend.querySelector("#btShowBoll").checked;
-      candleWrap.innerHTML = buildBacktestCandleSvg(data.candles, data.trades, data.open_position, showBoll);
-    };
-    redrawCandles();
-    legend.querySelector("#btShowBoll").addEventListener("change", redrawCandles);
     wrap.appendChild(candleWrap);
+    // lightweight-charts 建圖時要讀容器的實際像素寬度，但這個函式回傳的 wrap 這時候
+    // 還是一棵沒接上文件的分支（呼叫端等這個函式return之後才會整棵接上DOM），容器寬度
+    // 會量到0——用 requestAnimationFrame 延到下一個畫面週期才真的建圖，那時候
+    // wrap 已經接上真正的文件，量得到正確寬度。三張圖（K線、資產曲線、回撤）都一樣處理。
+    let candleChart = null;
+    requestAnimationFrame(() => {
+      candleChart = drawBacktestCandleChart(
+        candleWrap, data.candles, data.trades, data.open_position,
+        legend.querySelector("#btShowBoll").checked,
+      );
+    });
+    legend.querySelector("#btShowBoll").addEventListener("change", (e) => {
+      if (!candleChart) return;
+      candleChart.bollUpperSeries.applyOptions({ visible: e.target.checked });
+      candleChart.bollLowerSeries.applyOptions({ visible: e.target.checked });
+    });
 
     const grid = document.createElement("div");
     grid.className = "ref-grid";
@@ -343,6 +500,12 @@
       ["交易次數", data.trade_count],
       ["勝率", data.win_rate_pct === null ? "-" : `${data.win_rate_pct}%`],
       ["平均每筆報酬", data.avg_return_pct === null ? "-" : `${data.avg_return_pct > 0 ? "+" : ""}${data.avg_return_pct}%`],
+      [`獲利因子${infoIcon("總獲利÷總虧損，越大代表賺的比賠的多很多。「-」代表沒有虧損交易可以除（不是0）。")}`,
+        data.profit_factor === null ? "-" : data.profit_factor],
+      [`Sharpe ratio（年化）${infoIcon("報酬拿波動度打折之後的分數：同樣報酬率，過程越平穩分數越高。假設無風險利率為0，只在同一檔股票、同一段期間內比較才有意義。")}`,
+        backtestRatioSpan(data.sharpe_ratio)],
+      [`Sortino ratio（年化）${infoIcon("跟 Sharpe 一樣，但只計入下跌時的波動（上漲的波動不扣分），通常比 Sharpe 更能反映交易策略真正該在意的風險。")}`,
+        backtestRatioSpan(data.sortino_ratio)],
     ];
     for (const [label, value] of items) {
       const item = document.createElement("div");
@@ -362,12 +525,45 @@
     }
 
     const h1 = document.createElement("h4");
-    h1.textContent = "資產曲線";
+    h1.textContent = "累積報酬走勢（vs. 買進持有）";
     wrap.appendChild(h1);
+    const equityLegend = document.createElement("div");
+    equityLegend.className = "bt-candle-legend";
+    equityLegend.innerHTML = `
+      <div class="item"><span class="line-swatch strat"></span>策略</div>
+      <div class="item"><span class="line-swatch bh"></span>買進持有</div>
+    `;
+    wrap.appendChild(equityLegend);
     const equityWrap = document.createElement("div");
     equityWrap.className = "bt-equity-wrap";
-    equityWrap.innerHTML = buildEquitySvg(data.equity_curve, data.initial_capital);
     wrap.appendChild(equityWrap);
+
+    const ddH = document.createElement("h4");
+    ddH.innerHTML = `回撤%${infoIcon("資產相對「歷史最高點」跌了幾%，越接近0代表越貼近前波高點，數字越負代表曾經套牢越深。")}`;
+    wrap.appendChild(ddH);
+    const ddWrap = document.createElement("div");
+    ddWrap.className = "bt-dd-wrap";
+    wrap.appendChild(ddWrap);
+    requestAnimationFrame(() => {
+      drawEquityCompareChart(equityWrap, data.equity_curve, data.buy_hold_equity_curve, data.initial_capital);
+      drawDrawdownChart(ddWrap, data.equity_curve);
+    });
+
+    const yearlyReturns = buildYearlyReturns(data.equity_curve, data.initial_capital);
+    if (yearlyReturns.length > 1) {
+      const yH = document.createElement("h4");
+      yH.textContent = "年度報酬";
+      wrap.appendChild(yH);
+      const yearGrid = document.createElement("div");
+      yearGrid.className = "bt-year-grid";
+      yearGrid.innerHTML = yearlyReturns.map((y) => `
+        <div class="bt-year-item">
+          <div class="year">${y.year}</div>
+          <div class="pct ${y.pct > 0 ? "up" : y.pct < 0 ? "down" : ""}">${y.pct > 0 ? "+" : ""}${y.pct.toFixed(1)}%</div>
+        </div>
+      `).join("");
+      wrap.appendChild(yearGrid);
+    }
 
     const h2 = document.createElement("h4");
     h2.textContent = `交易紀錄（共 ${data.trades.length} 筆）`;
@@ -436,10 +632,15 @@
         target.set("kd_period", container.querySelector("#btKdPeriod").value);
         target.set("kd_oversold", container.querySelector("#btKdOversold").value);
         target.set("kd_overbought", container.querySelector("#btKdOverbought").value);
-      } else {
+      } else if (strategy === "rsi") {
         target.set("rsi_period", container.querySelector("#btRsiPeriod").value);
         target.set("rsi_buy", container.querySelector("#btRsiBuy").value);
         target.set("rsi_sell", container.querySelector("#btRsiSell").value);
+      } else {
+        target.set("boll_period", container.querySelector("#btTrendBollPeriod").value);
+        target.set("boll_k", container.querySelector("#btTrendBollK").value);
+        target.set("trend_days", container.querySelector("#btTrendDays").value);
+        target.set("flat_slope_pct", container.querySelector("#btFlatSlope").value);
       }
     };
 
@@ -540,6 +741,37 @@
         console.error(err);
         if (modalBody.firstElementChild === container) {
           liveEl.innerHTML = `<p class="empty">即時判斷失敗，請稍後再試</p>`;
+        }
+      }
+    });
+
+    container.querySelector("#btOptimizeBtn").addEventListener("click", async () => {
+      const optEl = container.querySelector("#btOptimizeResult");
+      const strategy = container.querySelector("#btStrategy").value;
+      const timeframe = container.querySelector("#btTimeframe").value;
+      const params = new URLSearchParams({
+        code: state.selectedCode,
+        strategy,
+        timeframe,
+        initial_capital: container.querySelector("#btCapital").value,
+        include_fee: container.querySelector("#btFee").checked ? "1" : "0",
+      });
+      collectRangeParams(params);
+      optEl.innerHTML = `<p class="empty"><span class="spinner"></span>參數優化中…（要跑完一組參數網格，稍等一下）</p>`;
+      try {
+        const res = await fetch(`/api/backtest_optimize?${params.toString()}`);
+        const data = await res.json();
+        if (modalBody.firstElementChild !== container) return;
+        if (data.error) {
+          optEl.innerHTML = `<p class="empty">${escapeHtml(data.error)}</p>`;
+          return;
+        }
+        optEl.innerHTML = "";
+        optEl.appendChild(buildOptimizeResultContent(data));
+      } catch (err) {
+        console.error(err);
+        if (modalBody.firstElementChild === container) {
+          optEl.innerHTML = `<p class="empty">參數優化失敗，請稍後再試</p>`;
         }
       }
     });

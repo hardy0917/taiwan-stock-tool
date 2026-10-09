@@ -111,10 +111,14 @@
   function openShortScreenerModal() {
     openModal("放空篩選：脫離布林上軌＋隔天進處置", $("#shortScreenerCard"));
   }
+  function openInstitutionalScreenerModal() {
+    openModal("選股：法人／投信連續買超 + 本益比不高", $("#institutionalScreenerCard"));
+  }
   $("#navDailyWatchlistBtn").addEventListener("click", openDailyWatchlistModal);
   $("#navWatchlistBtn").addEventListener("click", openWatchlistModal);
   $("#navScreenerBtn").addEventListener("click", openScreenerModal);
   $("#navShortScreenerBtn").addEventListener("click", openShortScreenerModal);
+  $("#navInstitutionalScreenerBtn").addEventListener("click", openInstitutionalScreenerModal);
 
   // ---------- 頂部導覽列：美元/日圓、美元/台幣快速叫出走勢圖並直接帶入匯率 ----------
   function jumpToFxChart(key, name) {

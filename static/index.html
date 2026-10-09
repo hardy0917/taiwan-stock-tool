@@ -193,39 +193,25 @@
   .chart-tools-sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 6px; }
   .chart-tools button.ghost { font-size: 12.5px; padding: 6px 10px; }
   #chartWrap { position: relative; margin-top: 10px; }
-  svg#chart { width: 100%; height: 260px; display: block; overflow: visible; }
+  #chart { width: 100%; height: 340px; }
+  /* 以下4個class只給「日內模式分析」（03_intraday_pattern.js）跟「本益比河流圖」
+     （07_fundamentals.js）這兩個還沒換成lightweight-charts的獨立小型SVG圖表用 */
   .gridline { stroke: var(--gridline); stroke-width: 1; }
   .baseline { stroke: var(--baseline); stroke-width: 1; }
-  .price-area { fill: var(--text-muted); opacity: 0.05; }
-  .ma5-line { fill: none; stroke: var(--ma5); stroke-width: 2; }
-  .ma20-line { fill: none; stroke: var(--ma20); stroke-width: 2; }
-  .ma60-line { fill: none; stroke: var(--ma60); stroke-width: 2; }
-  .end-dot { fill: var(--series-1); }
-  .candle-wick.up { stroke: var(--up); }
-  .candle-wick.down { stroke: var(--down); }
-  .candle-body.up { fill: var(--up); }
-  .candle-body.down { fill: var(--down); }
-  .candle-body.flat { fill: var(--text-muted); }
-  .boll-line { fill: none; stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 4 3; opacity: 0.85; }
-  .boll-fill { fill: var(--text-muted); opacity: 0.05; }
-  .crosshair { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
   .axis-label { fill: var(--text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+  .boll-fill { fill: var(--text-muted); opacity: 0.05; }
+  .ma20-line { fill: none; stroke: var(--ma20); stroke-width: 2; }
   #tooltip {
     position: absolute; pointer-events: none; background: var(--surface-1);
     border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px;
     font-size: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); display: none; white-space: nowrap;
+    z-index: 5;
   }
   #tooltip .t-date { color: var(--text-muted); margin-bottom: 4px; }
   #tooltip .t-row { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
   #tooltip .t-row .key { display: flex; align-items: center; gap: 5px; color: var(--text-secondary); }
   #tooltip .t-row .swatch { width: 10px; height: 2px; display: inline-block; }
   #tooltip .t-row .val { font-weight: 700; }
-  #rangeHint {
-    position: absolute; top: 8px; right: 8px; pointer-events: none;
-    background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
-    padding: 3px 9px; font-size: 12px; font-weight: 600; color: var(--text-secondary);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.12); display: none;
-  }
 
   #chartLegend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-top: 8px; flex-wrap: wrap; }
   #chartLegend .item { display: flex; align-items: center; gap: 5px; }
@@ -270,6 +256,28 @@
   .pattern-modal .candle-pattern-row .cp-desc { flex: 1; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
   #analysisPanel .disclaimer { color: var(--text-muted); font-size: 11px; margin-top: 8px; }
 
+  /* 通用資訊說明圖示（滑鼠移過去/focus 顯示提示文字），共用元件，各處都能用 */
+  .info-icon {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    width: 14px; height: 14px; border-radius: 50%; margin-left: 4px; cursor: help;
+    font-size: 11px; line-height: 1; color: var(--text-muted); border: 1px solid var(--text-muted);
+    vertical-align: middle;
+  }
+  .info-icon:hover, .info-icon:focus { color: var(--series-1); border-color: var(--series-1); outline: none; }
+  .info-icon .info-icon-tip {
+    position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%);
+    width: 240px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 11.5px; line-height: 1.6; color: var(--text-secondary);
+    font-weight: 400; text-align: left; white-space: normal; cursor: auto;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+    opacity: 0; pointer-events: none; transition: opacity 0.12s ease; z-index: 20;
+  }
+  .info-icon:hover .info-icon-tip, .info-icon:focus .info-icon-tip { opacity: 1; pointer-events: auto; }
+  .info-icon .info-icon-tip::after {
+    content: ""; position: absolute; top: 100%; left: 50%; transform: translateX(-50%);
+    border: 5px solid transparent; border-top-color: var(--border);
+  }
+
   /* 策略回測 */
   .backtest-modal .bt-form { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--gridline); }
   .backtest-modal .bt-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
@@ -279,10 +287,25 @@
   .backtest-modal .ref-item { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
   .backtest-modal .ref-item .label { font-size: 11px; color: var(--text-muted); }
   .backtest-modal .ref-item .value { font-size: 15px; font-variant-numeric: tabular-nums; font-weight: 600; margin-top: 2px; }
-  .backtest-modal .bt-equity-wrap { margin: 4px 0 18px; }
+  .backtest-modal .bt-equity-wrap { margin: 4px 0 8px; }
   .backtest-modal .bt-equity-svg { width: 100%; height: 160px; display: block; }
+  .backtest-modal .bt-dd-wrap { margin: 4px 0 18px; }
+  .backtest-modal .bt-dd-svg { width: 100%; height: 90px; display: block; }
+  .backtest-modal .line-swatch { display: inline-block; width: 16px; height: 2px; vertical-align: middle; }
+  .backtest-modal .line-swatch.strat { background: var(--series-1); }
+  .backtest-modal .line-swatch.bh { background-image: repeating-linear-gradient(90deg, var(--text-muted) 0 4px, transparent 4px 7px); }
+  .backtest-modal .bt-year-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
+  .backtest-modal .bt-year-item { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; text-align: center; min-width: 64px; }
+  .backtest-modal .bt-year-item .year { font-size: 11px; color: var(--text-muted); }
+  .backtest-modal .bt-year-item .pct { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
   .backtest-modal .bt-candle-wrap { margin: 4px 0 6px; }
   .backtest-modal .bt-candle-svg { width: 100%; height: 240px; display: block; }
+  #btCandleHint {
+    position: absolute; top: 8px; right: 8px; pointer-events: none;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 9px; font-size: 12px; font-weight: 600; color: var(--text-secondary);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.12); display: none;
+  }
   .backtest-modal .bt-marker.buy { fill: var(--series-1); }
   .backtest-modal .bt-marker.sell { fill: #a855f7; }
   .backtest-modal .bt-candle-legend { display: flex; gap: 16px; font-size: 11.5px; color: var(--text-secondary); margin-bottom: 12px; }
@@ -292,6 +315,9 @@
   .backtest-modal .bt-candle-legend .swatch.sell { border-top: 8px solid #a855f7; }
   .backtest-modal h4 { font-size: 13px; margin: 18px 0 8px; color: var(--text-secondary); }
   .backtest-modal .bt-live-box { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+  .backtest-modal .bt-optimize-box { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; }
+  .backtest-modal .bt-optimize-box table { margin: 8px 0; }
+  .backtest-modal .bt-optimize-box h4 { margin: 12px 0 6px; font-size: 13px; }
   .backtest-modal .bt-live-verdict { font-size: 14px; font-weight: 600; }
   .backtest-modal .bt-live-verdict.up { color: var(--up); }
   .backtest-modal .bt-live-verdict.down { color: var(--down); }
@@ -528,6 +554,7 @@
   <button type="button" id="navScreenerBtn">選股篩選</button>
   <button type="button" id="navShortScreenerBtn">放空篩選</button>
   <button type="button" id="navReversalScreenerBtn">高點反轉黑K</button>
+  <button type="button" id="navInstitutionalScreenerBtn">法人買超</button>
   <span class="quick-nav-sep"></span>
   <button type="button" id="navUsdJpyBtn">美元/日圓</button>
   <button type="button" id="navUsdTwdBtn">美元/台幣</button>
@@ -607,8 +634,6 @@
       <button data-months="6">6個月</button>
       <button data-months="12">1年</button>
       <button data-months="60">5年</button>
-      <button data-months="120">10年</button>
-      <button data-months="240">20年</button>
     </div>
   </div>
   <div class="chart-tools">
@@ -624,9 +649,8 @@
     <button id="chipsBtn" class="ghost" type="button">🧮 籌碼分析</button>
   </div>
   <div id="chartWrap">
-    <svg id="chart" viewBox="0 0 900 260" preserveAspectRatio="none"></svg>
+    <div id="chart"></div>
     <div id="tooltip"></div>
-    <div id="rangeHint"></div>
   </div>
   <div id="chartLegend"></div>
   <div id="analysisPanel"></div>
@@ -763,8 +787,8 @@
   </div>
   <div class="row screener-controls" style="margin-bottom:4px">
     布林位階門檻
-    <input type="number" id="screenerPct" value="3" min="0" max="10" step="0.5">
-    以下（0=貼下軌，5.5=中軌）
+    <input type="number" id="screenerPct" value="5" min="0" max="10" step="0.5">
+    以下（0=貼下軌，5.5=中軌；月線走勢強時適用，處置股固定用這個門檻）
     ・月線走勢確認
     <input type="number" id="screenerTrendDays" value="10" min="3" max="60" step="1">
     個交易日前
@@ -773,6 +797,9 @@
     ・近20日均成交值至少
     <input type="number" id="screenerMinTradeValue" value="3000" min="0" step="500">
     萬元
+    ・主力近期買超至少看近
+    <input type="number" id="screenerInstitutionalDays" value="20" min="1" max="40" step="1">
+    個交易日
   </div>
   <div class="row screener-controls" style="margin-bottom:8px">
     <label style="display:flex; align-items:center; gap:5px; cursor:pointer">
@@ -781,11 +808,17 @@
     </label>
   </div>
   <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 8px; line-height:1.6">
-    找兩種拉回低接的股票，符合其一就會出現在清單裡：<strong>(A) 股價已經回檔到布林通道下軌附近</strong>
-    （位階 ≤ 門檻，0=貼著下軌，5.5=中軌），<strong>但月線本身還是走平或上揚</strong>——不是趨勢已經轉空的下殺，
-    是健康上升／盤整趨勢中的正常拉回；<strong>(B) 已經被公告處置的股票，股價也回檔到布林下軌附近</strong>——
+    找兩種拉回低接的股票，符合其一就會出現在清單裡：<strong>(A) 股價已經回檔到布林通道下軌附近</strong>，
+    <strong>但月線本身還是走平或上揚</strong>——不是趨勢已經轉空的下殺，是健康上升／盤整趨勢中的正常拉回。
+    回檔深度的接受範圍依<strong>月線走勢強弱動態調整</strong>：月線斜率 ≥ 1%（走勢較強）時，位階在 0～布林位階門檻
+    （預設0～5，貼下軌到中軌之間）都算數；月線斜率在 1% 以下（含走平）時，趨勢本身不夠有說服力，條件收緊，
+    只接受「確實碰到布林下軌」（位階 ≤ 1）或「剛好拉回測到月線附近」（位階跟中軌5.5相差 ≤ 1）這兩個比較明確的位置，
+    卡在下軌跟月線中間、月線走勢又不夠強的「不上不下」位置不算數；
+    <strong>(B) 已經被公告處置的股票，股價也回檔到布林下軌附近</strong>（位階 ≤ 門檻，固定用同一個門檻、不隨月線強弱調整）——
     處置生效後流動性變差、容易洗出浮額，位階夠低時也是常見的短線低接參考，但<strong>處置後也可能繼續破底</strong>，
     不是「處置就一定會反彈」。表格最後一欄的「低接類型」會標示是哪一種。
+    <strong>兩種都還要再過一道籌碼關卡</strong>：近N個交易日（預設20天）三大法人合計買賣超加總要是正值（主力近期是買超），
+    技術面型態符合、但同期間主力在賣的股票不列入——做多的選股器找的是「籌碼也站在同一邊」的股票，不是只看線型。
   </p>
   <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 8px; line-height:1.6">
     「月線走勢確認」是抓幾個交易日前的月線來比對現在，判斷月線是否走平或上揚（斜率 &lt; -1% 視為明顯下彎，不算數）。
@@ -822,6 +855,7 @@
           <th>布林位階</th>
           <th>月線斜率%</th>
           <th>近20日籌碼傾向%</th>
+          <th>主力近期買超(張)</th>
           <th>大戶人數</th>
           <th>大戶人數變化</th>
           <th>近20日均成交值(萬)</th>
@@ -837,7 +871,7 @@
         </tr>
       </thead>
       <tbody id="screenerBody">
-        <tr><td colspan="22" class="empty">按「開始篩選」執行掃描（首次掃描可能需要 30-60 秒）</td></tr>
+        <tr><td colspan="23" class="empty">按「開始篩選」執行掃描（首次掃描可能需要 30-60 秒）</td></tr>
       </tbody>
     </table>
   </div>
@@ -969,6 +1003,57 @@
   </div>
 </section>
 
+<section class="card" id="institutionalScreenerCard" style="display:none">
+  <div class="row between" style="margin-bottom:8px">
+    <h2 style="margin:0">選股：法人／投信連續買超 + 本益比不高</h2>
+    <button id="runInstitutionalScreenerBtn" class="primary">開始篩選</button>
+  </div>
+  <div class="row screener-controls" style="margin-bottom:4px">
+    連續買超天數至少
+    <input type="number" id="institutionalMinStreakDays" value="3" min="1" max="10" step="1">
+    個交易日
+    ・本益比上限
+    <input type="number" id="institutionalMaxPe" value="20" min="0" max="100" step="1">
+    倍（0＝不限制）
+    ・近20日均成交值至少
+    <input type="number" id="institutionalMinTradeValue" value="1000" min="0" step="500">
+    萬元
+  </div>
+  <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 8px; line-height:1.6">
+    從最近一個交易日往回算，找<strong>三大法人合計買賣超</strong>或<strong>投信買賣超</strong>連續是正值（買超）
+    達到門檻天數的股票，符合其中一種就會出現在清單裡（「連續」中斷就重新算，不是累計天數）；再用
+    <strong>本益比上限</strong>過濾掉「籌碼在買、但估值已經偏貴」的股票——本益比缺值（近四季虧損等）不會被排除，
+    只是本益比這欄會顯示「-」。<strong>這是對已發生籌碼與財報資料的客觀統計，不是預測，更不是投資建議</strong>：
+    連續買超不保證明天還會繼續買，估值不高也不代表股價不會再跌，請自行評估風險。
+  </p>
+  <div id="institutionalScreenerStatus"></div>
+  <div style="overflow-x:auto; margin-top:10px">
+    <table>
+      <thead>
+        <tr>
+          <th style="text-align:left">代碼</th>
+          <th style="text-align:left">名稱</th>
+          <th style="text-align:left">產業別</th>
+          <th>收盤</th>
+          <th>三大法人連買(日)</th>
+          <th>三大法人連買(張)</th>
+          <th>投信連買(日)</th>
+          <th>投信連買(張)</th>
+          <th>本益比</th>
+          <th>殖利率%</th>
+          <th>月營收YoY%</th>
+          <th>EPS（期別）</th>
+          <th>近20日均成交值(萬)</th>
+          <th style="text-align:left">買超類型</th>
+        </tr>
+      </thead>
+      <tbody id="institutionalScreenerBody">
+        <tr><td colspan="14" class="empty">按「開始篩選」執行掃描（首次掃描可能需要 20-40 秒）</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <section class="card" id="newsCard" style="display:none">
   <div class="row between" style="margin-bottom:8px">
     <h2 style="margin:0">重要新聞</h2>
@@ -992,6 +1077,7 @@
         <option value="macd">MACD 指標交叉</option>
         <option value="kd">KD 隨機指標</option>
         <option value="rsi">RSI 相對強弱指標</option>
+        <option value="ma_trend_boll">月線多頭+布林進出場</option>
       </select>
     </label>
     <label>K線週期
@@ -1037,6 +1123,7 @@
   </div>
 </div>
 
+<script src="https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

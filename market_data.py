@@ -188,13 +188,17 @@ INDEX_SYMBOLS = {
 
 def _yahoo_range_str(months):
     """把「月數」換算成 Yahoo Finance chart API 的 range 參數。
-    超過 10 年一律用 max，一次拿到該標的全部可查歷史（Yahoo 單次請求即可回傳，
-    比 TWSE STOCK_DAY 逐月請求快非常多，也才有辦法支援長達 20 年的區間。"""
+    注意：range=max 看起來像是「全部歷史」，但實測 Yahoo 對 max 會自動把資料降成
+    月K（dataGranularity 變成 1mo，即使 URL 仍帶 interval=1d 也一樣）；用明確的
+    「Ny」格式（即使 N 很大，例如 30y、50y）則不管請求的 N 有沒有超過該標的實際
+    上市年數，Yahoo 都還是回傳日K，自然被該標的真正的上市時間限制住，不會主動
+    降級成月K。所以這裡刻意不用 max，一律用「Ny」，才能確保任何區間長度都拿到
+    真正的日K資料。"""
     months = max(months, 1)
     if months <= 24:
         return f"{months}mo"
     years = -(-months // 12)  # 無條件進位
-    return f"{years}y" if years <= 10 else "max"
+    return f"{years}y"
 
 
 def _yahoo_chart_result_to_rows(data, intraday=False):

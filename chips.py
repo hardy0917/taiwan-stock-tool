@@ -22,7 +22,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
-from app_core import BASE_DIR, atomic_write_json, fetch_json, safe_float
+from app_core import BASE_DIR, atomic_write_json, cached_call, fetch_json, safe_float
 from market_data import fetch_stock_daily_rows_for_chart
 
 INSTITUTIONAL_TTL = 3600 * 12  # 過去交易日的資料不會再變，長快取沒關係
@@ -209,6 +209,97 @@ def fetch_stock_institutional_history(code, days=20, max_calendar_days=None):
         _fetch_institutional_day_full, _fetch_institutional_day_full_tpex,
         days, max_calendar_days or max(90, days * 2),
     )
+
+
+_institutional_streaks_cache = {}
+_institutional_streaks_lock = threading.Lock()
+
+
+def fetch_institutional_streaks(lookback_days=10):
+    """市場全體最近 N 個交易日的三大法人籌碼彙總，每一檔股票回傳兩種指標：
+    (1) 連續買超天數（inst_streak_days／trust_streak_days）——從最近一個交易日往回數，
+        中斷就停止累計，要求「每一天都買超」，條件比較嚴格；
+    (2) 近期區間合計買賣超（recent_net_lots／recent_trust_net_lots）——N天加總的淨買超，
+        不要求每天都買超，只看這段期間整體是不是買多於賣，條件比較寬鬆、也比較貼近
+        「主力近期是買超」這種口語說法。
+    用來給選股器篩「籌碼偏多」的股票——每一天的全市場買賣超資料本身已經有12小時快取
+    （INSTITUTIONAL_TTL），這裡只是把最近幾天的全市場快照疊在一起比對，
+    成本跟查幾天的全市場資料差不多，不會隨股票數量增加。"""
+    return cached_call(
+        _institutional_streaks_cache, _institutional_streaks_lock, int(lookback_days), 1800,
+        lambda: _fetch_institutional_streaks_impl(lookback_days),
+    )
+
+
+def _fetch_institutional_streaks_impl(lookback_days):
+    candidate_dates = _recent_weekdays(lookback_days + 5)  # 多抓幾天緩衝國定假日/補班日
+
+    def fetch_day(date_str):
+        twse = _fetch_institutional_day_full(date_str) or {}
+        tpex = _fetch_institutional_day_full_tpex(date_str) or {}
+        if not twse and not tpex:
+            return None
+        merged = dict(twse)
+        merged.update(tpex)
+        return merged
+
+    day_maps = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(fetch_day, d): d for d in candidate_dates}
+        for fut in as_completed(futures):
+            date_str = futures[fut]
+            try:
+                merged = fut.result()
+            except Exception:
+                merged = None
+            if merged:
+                day_maps[date_str] = merged
+
+    ordered_dates = sorted(day_maps.keys(), reverse=True)[:lookback_days]  # 新到舊
+    if not ordered_dates:
+        return {}
+
+    codes = set()
+    for d in ordered_dates:
+        codes.update(day_maps[d].keys())
+
+    out = {}
+    for code in codes:
+        inst_streak = trust_streak = 0
+        inst_sum = trust_sum = 0.0
+        inst_broken = trust_broken = False
+        recent_net_sum = recent_trust_sum = 0.0
+        for d in ordered_dates:
+            row = day_maps[d].get(code)
+            total_net = row.get("total_net") if row else None
+            trust_net = row.get("trust_net") if row else None
+            if total_net is not None:
+                recent_net_sum += total_net
+            if trust_net is not None:
+                recent_trust_sum += trust_net
+            # 連續天數要求「每天都買超」，所以即使已經中斷（inst_broken）也不能提早跳出
+            # 迴圈，還要繼續往下累加近期區間合計（recent_net_sum）才會涵蓋完整的N天
+            if not inst_broken:
+                if total_net is not None and total_net > 0:
+                    inst_streak += 1
+                    inst_sum += total_net
+                else:
+                    inst_broken = True
+            if not trust_broken:
+                if trust_net is not None and trust_net > 0:
+                    trust_streak += 1
+                    trust_sum += trust_net
+                else:
+                    trust_broken = True
+        out[code] = {
+            "inst_streak_days": inst_streak,
+            "inst_streak_net_lots": round(inst_sum / 1000),
+            "trust_streak_days": trust_streak,
+            "trust_streak_net_lots": round(trust_sum / 1000),
+            "recent_net_lots": round(recent_net_sum / 1000),
+            "recent_trust_net_lots": round(recent_trust_sum / 1000),
+        }
+    return out
 
 
 def _fetch_margin_detail_twse(code):

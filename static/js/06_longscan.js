@@ -13,6 +13,7 @@
             <option value="macd">MACD 指標交叉（Gerald Appel）</option>
             <option value="kd">KD 隨機指標（George Lane）</option>
             <option value="rsi">RSI 相對強弱指標（J. Welles Wilder）</option>
+            <option value="ma_trend_boll">月線多頭 + 布林通道進出場</option>
           </select>
         </div>
         <div class="bt-field">

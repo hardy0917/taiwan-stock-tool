@@ -9,8 +9,11 @@
   const searchInput = $("#searchInput");
   const chartTitle = $("#chartTitle");
   const chartMeta = $("#chartMeta");
-  const svg = $("#chart");
   const tooltip = $("#tooltip");
+
+  // 深色／淺色介面切換時，lightweight-charts 用 canvas 畫顏色，不會像 CSS 變數那樣自動
+  // 跟著換——各處建立圖表時把「用同一批資料重畫一次」的函式註冊進來，主題切換時全部呼叫一次
+  const activeChartRedraws = new Set();
 
   const DEFAULT_WATCHLIST = ["2330", "2317", "2454"];
   const state = {
@@ -44,6 +47,12 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  // 通用「圓圈i」資訊說明圖示：滑鼠移過去或用 Tab 鍵 focus 到都會顯示提示文字，
+  // 純CSS做hover效果，不用額外綁事件。tabindex 讓鍵盤/觸控裝置也能點到看到說明。
+  function infoIcon(text) {
+    return `<span class="info-icon" tabindex="0">i<span class="info-icon-tip">${escapeHtml(text)}</span></span>`;
   }
 
   function fmtNum(n, digits = 2) {
@@ -324,6 +333,11 @@
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem("theme", next); } catch {}
     updateThemeToggleIcon();
+    // 等CSS變數的新值生效一個frame之後，正在畫面上的圖表（如果有）才重畫得到正確顏色。
+    // 先用 Array.from 拍一張快照再跑迴圈：每次重畫（drawChart）都會把自己的新版
+    // redraw 函式重新 add 回 activeChartRedraws，如果直接對 Set 本身 forEach，
+    // 新加進來的項目會被同一輪 forEach 繼續吃到，變成無窮迴圈。
+    requestAnimationFrame(() => { Array.from(activeChartRedraws).forEach((fn) => fn()); });
   });
 
   updateThemeToggleIcon();

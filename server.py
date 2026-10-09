@@ -30,10 +30,11 @@ from backtest import (
     compare_backtest_strategies,
     run_live_signal,
     scan_backtest_buy_signals,
+    optimize_strategy,
 )
 from sector_flow import build_sector_flow_heatmap, fetch_sector_stocks
 from fundamentals import fetch_fundamentals
-from screeners import run_screener, run_short_screener, run_reversal_short_screener
+from screeners import run_screener, run_short_screener, run_reversal_short_screener, run_institutional_screener
 from chips import fetch_stock_institutional_and_margin_history, fetch_margin_detail, analyze_chip_divergence
 import scheduler
 
@@ -240,6 +241,27 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(result)
                 return
 
+            if parsed.path == "/api/backtest_optimize":
+                code = qs.get("code", [""])[0].strip()
+                if not code:
+                    self._send_json({"error": "missing code"}, 400)
+                    return
+                strategy = qs.get("strategy", ["ma_cross"])[0].strip()
+                timeframe = qs.get("timeframe", ["daily"])[0].strip()
+                months = int(qs.get("months", ["24"])[0])
+                days = int(qs.get("days", ["30"])[0])
+                initial_capital = float(qs.get("initial_capital", ["100000"])[0])
+                include_fee = qs.get("include_fee", ["1"])[0] == "1"
+                train_ratio = float(qs.get("train_ratio", ["0.7"])[0])
+                result = optimize_strategy(code, strategy, timeframe=timeframe, months=months, days=days,
+                                            initial_capital=initial_capital, include_fee=include_fee,
+                                            train_ratio=train_ratio)
+                if "error" in result:
+                    self._send_json(result, 400)
+                    return
+                self._send_json(result)
+                return
+
             if parsed.path == "/api/backtest_scan":
                 codes = qs.get("codes", [""])[0]
                 codes = [c.strip() for c in codes.split(",") if c.strip()]
@@ -286,12 +308,25 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if parsed.path == "/api/screener":
-                boll_level_threshold = float(qs.get("boll_level_threshold", ["3"])[0])
+                boll_level_threshold = float(qs.get("boll_level_threshold", ["5"])[0])
                 trend_days = int(qs.get("trend_days", ["10"])[0])
                 long_term = qs.get("long_term", ["0"])[0] == "1"
                 min_trade_value_wan = float(qs.get("min_trade_value_wan", ["3000"])[0])
+                institutional_lookback_days = int(qs.get("institutional_lookback_days", ["20"])[0])
                 payload = run_screener(
                     boll_level_threshold=boll_level_threshold, trend_days=trend_days, long_term=long_term,
+                    min_trade_value=min_trade_value_wan * 10000,
+                    institutional_lookback_days=institutional_lookback_days,
+                )
+                self._send_json(payload)
+                return
+
+            if parsed.path == "/api/institutional_screener":
+                min_streak_days = int(qs.get("min_streak_days", ["3"])[0])
+                max_pe = float(qs.get("max_pe", ["20"])[0])
+                min_trade_value_wan = float(qs.get("min_trade_value_wan", ["1000"])[0])
+                payload = run_institutional_screener(
+                    min_streak_days=min_streak_days, max_pe=max_pe,
                     min_trade_value=min_trade_value_wan * 10000,
                 )
                 self._send_json(payload)

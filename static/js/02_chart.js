@@ -1,12 +1,58 @@
-  // ---------- chart ----------
-  const PAD = { top: 16, right: 12, bottom: 24, left: 48 };
-  const VB_W = 900, VB_H = 260;
+  // ---------- chart（改用 TradingView lightweight-charts 畫圖，見 index.html 的 CDN script） ----------
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
 
-  function plotArea() {
-    return {
-      x0: PAD.left, x1: VB_W - PAD.right,
-      y0: PAD.top, y1: VB_H - PAD.bottom,
-    };
+  function hexAlpha(hex, alphaHex) {
+    // 把 #rrggbb 轉成 #rrggbbaa，用來畫半透明的成交量柱；cssVar 讀不到值時直接退回原字串
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return hex;
+    return hex + alphaHex;
+  }
+
+  // 走勢圖同時間只會顯示一張（日K／指數／分時三選一），用同一個 chart 實例、
+  // 每次切換資料就整個銷毀重建——比起精細更新每個 series，重建邏輯簡單很多、
+  // 也不容易留下舊狀態（例如切換布林通道開關、切換不同根K棒週期）。
+  let priceChart = null;
+  let priceChartRedraw = null; // 記住「用目前資料重畫一次」的函式，深色/淺色切換時呼叫
+  let priceChartPoints = [];   // 目前這張圖完整抓回來的資料（不是只有目前可視區間），
+                                // 月/年按鈕靠這個算出要跳到哪個可視範圍，不用重新打API
+  let priceChartBollSeries = null; // {upper, lower}，布林開關用 visible 切換，不用整張重建
+
+  function destroyPriceChart() {
+    if (priceChartRedraw) { activeChartRedraws.delete(priceChartRedraw); priceChartRedraw = null; }
+    if (priceChart) { priceChart.remove(); priceChart = null; }
+    priceChartPoints = [];
+    priceChartBollSeries = null;
+  }
+
+  // 月／年按鈕（或滑鼠滾輪的粗粒度切換）只是把「可視範圍」移到 priceChartPoints
+  // 這份已經整批載入的資料裡的某一段，純前端操作、不用重新打API；自由縮放/平移
+  // 則是 lightweight-charts 原生的滾輪+拖曳手勢，在同一批資料上隨意探索，
+  // 不受這幾個按鈕框住的區間限制——這就是Yahoo股市那種「一次載入、區間內自由
+  // 滑動縮放」的體驗。
+  function applyVisibleMonths(months) {
+    if (!priceChart || !priceChartPoints.length) return;
+    const displayCount = months * TRADING_DAYS_PER_MONTH;
+    const toIdx = priceChartPoints.length - 1;
+    const fromIdx = Math.max(0, toIdx - displayCount + 1);
+    const fromPoint = priceChartPoints[fromIdx];
+    const toPoint = priceChartPoints[toIdx];
+    priceChart.timeScale().setVisibleRange({
+      from: toBusinessDay(fromPoint.date),
+      to: toBusinessDay(toPoint.date),
+    });
+
+    // 「區間」統計只看目前這個可視範圍的漲跌幅，不是整批抓回來的全部歷史報酬
+    const pct = fromPoint.close ? ((toPoint.close - fromPoint.close) / fromPoint.close) * 100 : 0;
+    chartMeta.innerHTML = "";
+    if (state.selectedIsIndex) {
+      const dateStr = toPoint.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
+      chartMeta.appendChild(document.createTextNode(`最後收盤日 ${dateStr}：${fmtNum(toPoint.close)}　`));
+    }
+    const span = document.createElement("span");
+    span.className = directionClass(pct);
+    span.textContent = `區間 ${directionArrow(pct)} ${fmtNum(Math.abs(pct))}%`;
+    chartMeta.appendChild(span);
   }
 
   function parseHistoryRows(rows) {
@@ -109,330 +155,204 @@
     }
   }
 
-  let chartPoints = [];
-
-  function buildPath(points, xAt, yAt, key) {
-    let d = "";
-    let drawing = false;
-    points.forEach((p, i) => {
-      const v = p[key];
-      if (v === null || v === undefined || Number.isNaN(v)) { drawing = false; return; }
-      d += (drawing ? "L " : "M ") + xAt(i) + " " + yAt(v) + " ";
-      drawing = true;
-    });
-    return d;
+  function toBusinessDay(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
   function drawChart(points) {
-    chartPoints = points;
-    svg.innerHTML = "";
+    destroyPriceChart();
+    const container = $("#chart");
+    container.innerHTML = "";
     if (!points.length) {
       chartMeta.textContent = "查無歷史資料";
       return;
     }
-    // 上方畫K線+均線，下方留一段畫成交量柱狀圖，共用同一個 x 軸
-    const x0 = PAD.left, x1 = VB_W - PAD.right;
-    const y0 = PAD.top, y1 = 168;       // 價格區
-    const volY0 = 178, volY1 = 214;     // 成交量區
-    const labelY = 232;
 
-    const allValues = [];
-    points.forEach((p) => {
-      allValues.push(p.high, p.low);
-      for (const s of SERIES) if (p[s.key] != null) allValues.push(p[s.key]);
-      if (state.showBollinger) {
-        if (p.bollUpper != null) allValues.push(p.bollUpper);
-        if (p.bollLower != null) allValues.push(p.bollLower);
-      }
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth,
+      height: 340,
+      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
+      grid: {
+        vertLines: { color: cssVar("--gridline") },
+        horzLines: { color: cssVar("--gridline") },
+      },
+      rightPriceScale: { borderColor: cssVar("--border") },
+      timeScale: {
+        borderColor: cssVar("--border"),
+        timeVisible: false,
+        fixLeftEdge: true, fixRightEdge: true, // 滑到資料最左/最右就不能再滑出空白區域
+        tickMarkFormatter: (time) => {
+          const [, m, d] = time.split("-");
+          return `${parseInt(m, 10)}/${parseInt(d, 10)}`;
+        },
+      },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
     });
-    let min = Math.min(...allValues), max = Math.max(...allValues);
-    if (min === max) { min -= 1; max += 1; }
-    const pad = (max - min) * 0.08;
-    min -= pad; max += pad;
+    priceChart = chart;
+    priceChartPoints = points;
+    chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.08, bottom: 0.28 } });
 
-    const maxVol = Math.max(...points.map((p) => p.volume || 0), 1);
+    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+      upColor: cssVar("--up"), downColor: cssVar("--down"), borderVisible: false,
+      wickUpColor: cssVar("--up"), wickDownColor: cssVar("--down"),
+    });
+    candleSeries.setData(points.map((p) => ({
+      time: toBusinessDay(p.date), open: p.open, high: p.high, low: p.low, close: p.close,
+    })));
 
-    const xAt = (i) => x0 + (points.length === 1 ? 0 : (i / (points.length - 1)) * (x1 - x0));
-    const yAt = (v) => y1 - ((v - min) / (max - min)) * (y1 - y0);
-    const volYAt = (v) => volY1 - (v / maxVol) * (volY1 - volY0);
+    const volumeSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
+      priceScaleId: "", priceFormat: { type: "volume" },
+    });
+    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
+    volumeSeries.setData(points.filter((p) => p.volume).map((p) => ({
+      time: toBusinessDay(p.date), value: p.volume,
+      color: hexAlpha(p.close >= p.open ? cssVar("--up") : cssVar("--down"), "66"),
+    })));
 
-    const ns = "http://www.w3.org/2000/svg";
-    const g = document.createElementNS(ns, "g");
-
-    // gridlines + axis labels (4 bands)，只在價格區畫
-    const steps = 4;
-    for (let i = 0; i <= steps; i++) {
-      const v = min + ((max - min) * i) / steps;
-      const y = yAt(v);
-      const line = document.createElementNS(ns, "line");
-      line.setAttribute("x1", x0); line.setAttribute("x2", x1);
-      line.setAttribute("y1", y); line.setAttribute("y2", y);
-      line.setAttribute("class", i === 0 ? "baseline" : "gridline");
-      g.appendChild(line);
-
-      const label = document.createElementNS(ns, "text");
-      label.setAttribute("x", x0 - 8);
-      label.setAttribute("y", y + 3);
-      label.setAttribute("text-anchor", "end");
-      label.setAttribute("class", "axis-label");
-      label.textContent = fmtNum(v);
-      g.appendChild(label);
+    const maSeriesMap = {};
+    const lineColors = { ma5: cssVar("--ma5"), ma20: cssVar("--ma20"), ma60: cssVar("--ma60") };
+    for (const s of SERIES) {
+      const line = chart.addSeries(LightweightCharts.LineSeries, {
+        color: lineColors[s.key], lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+      });
+      line.setData(points.filter((p) => p[s.key] != null).map((p) => ({ time: toBusinessDay(p.date), value: p[s.key] })));
+      maSeriesMap[s.key] = line;
     }
 
-    // 成交量區的頂線 + 標籤
-    const volTopLine = document.createElementNS(ns, "line");
-    volTopLine.setAttribute("x1", x0); volTopLine.setAttribute("x2", x1);
-    volTopLine.setAttribute("y1", volY1); volTopLine.setAttribute("y2", volY1);
-    volTopLine.setAttribute("class", "baseline");
-    g.appendChild(volTopLine);
-    const volLabel = document.createElementNS(ns, "text");
-    volLabel.setAttribute("x", x0 - 8); volLabel.setAttribute("y", volY0 + 8);
-    volLabel.setAttribute("text-anchor", "end"); volLabel.setAttribute("class", "axis-label");
-    volLabel.textContent = "成交量";
-    g.appendChild(volLabel);
+    // 布林通道一律先畫好，用 visible 開關切換顯示——跟勾選框連動時不用整張圖重建，
+    // 才不會把使用者剛滾輪縮放/拖曳平移到的位置弄丟
+    const bollOpts = {
+      color: hexAlpha(cssVar("--text-muted"), "cc"), lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false,
+      visible: state.showBollinger,
+    };
+    const bollUpperSeries = chart.addSeries(LightweightCharts.LineSeries, bollOpts);
+    const bollLowerSeries = chart.addSeries(LightweightCharts.LineSeries, { ...bollOpts });
+    bollUpperSeries.setData(points.filter((p) => p.bollUpper != null).map((p) => ({ time: toBusinessDay(p.date), value: p.bollUpper })));
+    bollLowerSeries.setData(points.filter((p) => p.bollLower != null).map((p) => ({ time: toBusinessDay(p.date), value: p.bollLower })));
+    priceChartBollSeries = { upper: bollUpperSeries, lower: bollLowerSeries };
 
-    // x-axis date labels (first, middle, last)
-    [0, Math.floor((points.length - 1) / 2), points.length - 1].forEach((i) => {
-      const label = document.createElementNS(ns, "text");
-      label.setAttribute("x", xAt(i));
-      label.setAttribute("y", labelY);
-      label.setAttribute("text-anchor", i === 0 ? "start" : i === points.length - 1 ? "end" : "middle");
-      label.setAttribute("class", "axis-label");
-      const d = points[i].date;
-      label.textContent = `${d.getMonth() + 1}/${d.getDate()}`;
-      g.appendChild(label);
-    });
+    // 資料一次整批抓回來、整批畫上去（不是只畫使用者目前選的區間），接著只把「可視範圍」
+    // 設到目前選取的區間——滾輪縮放、拖曳平移都在同一批已經畫好的資料上動作，
+    // 不用重新要求伺服器，跟月/年按鈕一樣可以直接跳到對應範圍，是Yahoo股市那種
+    // 「一次載入、區間內自由滑動縮放」的體驗。
+    applyVisibleMonths(state.months);
 
-    // 布林通道（選用）：畫在K線後面當背景帶狀
-    if (state.showBollinger) {
-      const upperD = buildPath(points, xAt, yAt, "bollUpper");
-      const lowerD = buildPath(points, xAt, yAt, "bollLower");
-      const firstIdx = points.findIndex((p) => p.bollUpper != null && p.bollLower != null);
-      if (firstIdx >= 0) {
-        let fillPath = `M ${xAt(firstIdx)} ${yAt(points[firstIdx].bollUpper)} `;
-        for (let i = firstIdx; i < points.length; i++) {
-          if (points[i].bollUpper == null) break;
-          fillPath += `L ${xAt(i)} ${yAt(points[i].bollUpper)} `;
-        }
-        for (let i = points.length - 1; i >= firstIdx; i--) {
-          if (points[i].bollLower == null) continue;
-          fillPath += `L ${xAt(i)} ${yAt(points[i].bollLower)} `;
-        }
-        fillPath += "Z";
-        const fill = document.createElementNS(ns, "path");
-        fill.setAttribute("d", fillPath);
-        fill.setAttribute("class", "boll-fill");
-        g.appendChild(fill);
-      }
-      if (upperD) {
-        const upperPath = document.createElementNS(ns, "path");
-        upperPath.setAttribute("d", upperD);
-        upperPath.setAttribute("class", "boll-line");
-        g.appendChild(upperPath);
-      }
-      if (lowerD) {
-        const lowerPath = document.createElementNS(ns, "path");
-        lowerPath.setAttribute("d", lowerD);
-        lowerPath.setAttribute("class", "boll-line");
-        g.appendChild(lowerPath);
-      }
-    }
+    const pointByTime = new Map(points.map((p) => [toBusinessDay(p.date), p]));
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point) { tooltip.style.display = "none"; return; }
+      const p = pointByTime.get(param.time);
+      if (!p) { tooltip.style.display = "none"; return; }
 
-    // K 線（紅漲綠跌）+ 成交量柱
-    const slotW = (x1 - x0) / points.length;
-    const candleW = Math.max(1.5, Math.min(slotW * 0.6, 14));
-    points.forEach((p, i) => {
-      const cx = xAt(i);
-      const dir = p.close > p.open ? "up" : p.close < p.open ? "down" : "flat";
-      const wick = document.createElementNS(ns, "line");
-      wick.setAttribute("x1", cx); wick.setAttribute("x2", cx);
-      wick.setAttribute("y1", yAt(p.high)); wick.setAttribute("y2", yAt(p.low));
-      wick.setAttribute("class", "candle-wick " + dir);
-      wick.setAttribute("stroke-width", "1");
-      g.appendChild(wick);
+      tooltip.style.display = "block";
+      tooltip.innerHTML = "";
+      const dEl = document.createElement("div");
+      dEl.className = "t-date";
+      dEl.textContent = p.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
+      tooltip.appendChild(dEl);
 
-      const bodyTop = yAt(Math.max(p.open, p.close));
-      const bodyBottom = yAt(Math.min(p.open, p.close));
-      const body = document.createElementNS(ns, "rect");
-      body.setAttribute("x", cx - candleW / 2);
-      body.setAttribute("y", bodyTop);
-      body.setAttribute("width", candleW);
-      body.setAttribute("height", Math.max(1, bodyBottom - bodyTop));
-      body.setAttribute("class", "candle-body " + dir);
-      g.appendChild(body);
+      const ohlcRow = document.createElement("div");
+      ohlcRow.className = "t-row";
+      ohlcRow.style.gap = "10px";
+      const dir = p.close > p.open ? 1 : p.close < p.open ? -1 : 0;
+      const ohlcEl = document.createElement("span");
+      ohlcEl.className = directionClass(dir);
+      ohlcEl.textContent = `開${fmtNum(p.open)} 高${fmtNum(p.high)} 低${fmtNum(p.low)} 收${fmtNum(p.close)}`;
+      ohlcRow.appendChild(ohlcEl);
+      tooltip.appendChild(ohlcRow);
 
       if (p.volume) {
-        const volBar = document.createElementNS(ns, "rect");
-        volBar.setAttribute("x", cx - candleW / 2);
-        volBar.setAttribute("y", volYAt(p.volume));
-        volBar.setAttribute("width", candleW);
-        volBar.setAttribute("height", Math.max(1, volY1 - volYAt(p.volume)));
-        volBar.setAttribute("class", "candle-body " + dir);
-        volBar.setAttribute("opacity", "0.55");
-        g.appendChild(volBar);
+        const volRow = document.createElement("div");
+        volRow.className = "t-row";
+        const volEl = document.createElement("span");
+        volEl.className = "key";
+        volEl.textContent = `量 ${fmtVolume(p.volume)}`;
+        volRow.appendChild(volEl);
+        tooltip.appendChild(volRow);
       }
+
+      for (const s of SERIES) {
+        const v = p[s.key];
+        if (v == null) continue;
+        const row = document.createElement("div");
+        row.className = "t-row";
+        const keyEl = document.createElement("span");
+        keyEl.className = "key";
+        const sw = document.createElement("span");
+        sw.className = "swatch";
+        sw.style.background = `var(${s.cssVar})`;
+        const label = document.createElement("span");
+        label.textContent = s.label;
+        keyEl.append(sw, label);
+        const valEl = document.createElement("span");
+        valEl.className = "val";
+        valEl.textContent = fmtNum(v);
+        row.append(keyEl, valEl);
+        tooltip.appendChild(row);
+      }
+
+      if (state.showBollinger && p.bollUpper != null) {
+        const bollRow = document.createElement("div");
+        bollRow.className = "t-row";
+        const bollKey = document.createElement("span");
+        bollKey.className = "key";
+        bollKey.textContent = "布林上/下軌";
+        const bollVal = document.createElement("span");
+        bollVal.className = "val";
+        bollVal.textContent = `${fmtNum(p.bollUpper)} / ${fmtNum(p.bollLower)}`;
+        bollRow.append(bollKey, bollVal);
+        tooltip.appendChild(bollRow);
+      }
+
+      const wrapRect = $("#chartWrap").getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      const screenX = containerRect.left + param.point.x - wrapRect.left;
+      const tw = tooltip.offsetWidth;
+      const onRightHalf = param.point.x > container.clientWidth / 2;
+      let left = onRightHalf ? screenX - tw - 14 : screenX + 14;
+      left = Math.max(4, Math.min(left, wrapRect.width - tw - 4));
+      tooltip.style.left = left + "px";
+      tooltip.style.top = "8px";
     });
 
-    // 3 條均線
-    const lineClasses = { ma5: "ma5-line", ma20: "ma20-line", ma60: "ma60-line" };
-    for (const s of SERIES) {
-      const d = buildPath(points, xAt, yAt, s.key);
-      if (!d) continue;
-      const path = document.createElementNS(ns, "path");
-      path.setAttribute("d", d);
-      path.setAttribute("class", lineClasses[s.key]);
-      path.setAttribute("stroke-linecap", "round");
-      g.appendChild(path);
-    }
+    // 容器寬度變動（例如視窗縮放）時跟著調整，lightweight-charts 不會自動感知 CSS resize
+    const resizeObserver = new ResizeObserver((entries) => {
+      const w = entries[0].contentRect.width;
+      if (w > 0) chart.applyOptions({ width: w });
+    });
+    resizeObserver.observe(container);
+    const originalRemove = chart.remove.bind(chart);
+    chart.remove = () => { resizeObserver.disconnect(); originalRemove(); };
 
-    // crosshair (hidden until hover)，貫穿價格區與成交量區
-    const crosshair = document.createElementNS(ns, "line");
-    crosshair.setAttribute("y1", y0); crosshair.setAttribute("y2", volY1);
-    crosshair.setAttribute("class", "crosshair");
-    crosshair.style.display = "none";
-    crosshair.id = "crosshairLine";
-    g.appendChild(crosshair);
-
-    // hit rect
-    const hitRect = document.createElementNS(ns, "rect");
-    hitRect.setAttribute("x", x0); hitRect.setAttribute("y", y0);
-    hitRect.setAttribute("width", x1 - x0); hitRect.setAttribute("height", volY1 - y0);
-    hitRect.setAttribute("fill", "transparent");
-    hitRect.id = "hitRect";
-    g.appendChild(hitRect);
-
-    svg.appendChild(g);
-
-    hitRect.addEventListener("pointermove", (e) => onHover(e, xAt, yAt));
-    hitRect.addEventListener("pointerleave", hideHover);
-  }
-
-  function onHover(evt, xAt, yAt) {
-    const pt = svg.createSVGPoint();
-    pt.x = evt.clientX; pt.y = evt.clientY;
-    const svgP = pt.matrixTransform(svg.getScreenCTM().inverse());
-    const { x0, x1 } = plotArea();
-    const ratio = Math.min(1, Math.max(0, (svgP.x - x0) / (x1 - x0)));
-    const idx = Math.round(ratio * (chartPoints.length - 1));
-    const p = chartPoints[idx];
-    if (!p) return;
-
-    const cx = xAt(idx);
-    const crosshair = $("#crosshairLine");
-    crosshair.setAttribute("x1", cx); crosshair.setAttribute("x2", cx);
-    crosshair.style.display = "block";
-
-    tooltip.style.display = "block";
-
-    const dateStr = p.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
-    tooltip.innerHTML = "";
-    const dEl = document.createElement("div");
-    dEl.className = "t-date";
-    dEl.textContent = dateStr;
-    tooltip.appendChild(dEl);
-
-    const ohlcRow = document.createElement("div");
-    ohlcRow.className = "t-row";
-    ohlcRow.style.gap = "10px";
-    const dir = p.close > p.open ? "up" : p.close < p.open ? "down" : "flat";
-    const ohlcEl = document.createElement("span");
-    ohlcEl.className = directionClass(dir === "up" ? 1 : dir === "down" ? -1 : 0);
-    ohlcEl.textContent = `開${fmtNum(p.open)} 高${fmtNum(p.high)} 低${fmtNum(p.low)} 收${fmtNum(p.close)}`;
-    ohlcRow.appendChild(ohlcEl);
-    tooltip.appendChild(ohlcRow);
-
-    if (p.volume) {
-      const volRow = document.createElement("div");
-      volRow.className = "t-row";
-      const volEl = document.createElement("span");
-      volEl.className = "key";
-      volEl.textContent = `量 ${fmtVolume(p.volume)}`;
-      volRow.appendChild(volEl);
-      tooltip.appendChild(volRow);
-    }
-
-    for (const s of SERIES) {
-      const v = p[s.key];
-      if (v == null) continue;
-      const row = document.createElement("div");
-      row.className = "t-row";
-      const keyEl = document.createElement("span");
-      keyEl.className = "key";
-      const sw = document.createElement("span");
-      sw.className = "swatch";
-      sw.style.background = `var(${s.cssVar})`;
-      const label = document.createElement("span");
-      label.textContent = s.label;
-      keyEl.append(sw, label);
-      const valEl = document.createElement("span");
-      valEl.className = "val";
-      valEl.textContent = fmtNum(v);
-      row.append(keyEl, valEl);
-      tooltip.appendChild(row);
-    }
-
-    if (state.showBollinger && p.bollUpper != null) {
-      const bollRow = document.createElement("div");
-      bollRow.className = "t-row";
-      const bollKey = document.createElement("span");
-      bollKey.className = "key";
-      bollKey.textContent = "布林上/下軌";
-      const bollVal = document.createElement("span");
-      bollVal.className = "val";
-      bollVal.textContent = `${fmtNum(p.bollUpper)} / ${fmtNum(p.bollLower)}`;
-      bollRow.append(bollKey, bollVal);
-      tooltip.appendChild(bollRow);
-    }
-
-    // 內容塞好、量出實際寬度後，依游標在圖表左半或右半決定貼在哪一側，
-    // 避免提示框剛好蓋住滑鼠正在指的那根K棒
-    const wrapRect = $("#chartWrap").getBoundingClientRect();
-    const svgRect = svg.getBoundingClientRect();
-    const screenX = svgRect.left + (cx / VB_W) * svgRect.width - wrapRect.left;
-    const tw = tooltip.offsetWidth;
-    const onRightHalf = ratio > 0.5;
-    let left = onRightHalf ? screenX - tw - 14 : screenX + 14;
-    left = Math.max(4, Math.min(left, wrapRect.width - tw - 4));
-    tooltip.style.left = left + "px";
-    tooltip.style.top = "8px";
-  }
-
-  function hideHover() {
-    const crosshair = $("#crosshairLine");
-    const hoverDot = $("#hoverDot");
-    if (crosshair) crosshair.style.display = "none";
-    if (hoverDot) hoverDot.style.display = "none";
-    tooltip.style.display = "none";
+    // 深色／淺色介面切換時，canvas畫的顏色不會像CSS變數一樣自動更新，
+    // 註冊一個「用同一批資料重畫一次」的函式，讓主題切換按鈕呼叫
+    priceChartRedraw = () => drawChart(points);
+    activeChartRedraws.add(priceChartRedraw);
   }
 
   const TRADING_DAYS_PER_MONTH = 21;
-  const MA_BUFFER_MONTHS = 3; // 多抓 3 個月，確保季線（60日均線）在顯示區間一開始就有值
+  // 不管使用者點哪個區間按鈕，一律一次抓回該標的「全部」可查歷史（Yahoo Finance
+  // 單一請求就能拿到，不用逐月累加），之後切換區間都是前端對同一批資料操作，
+  // 不用再重新打API——240個月（20年）換算成 market_data._yahoo_range_str 的規則
+  // 會直接變成 "max"，等於直接要全部歷史。
+  const FETCH_ALL_MONTHS = 240;
 
   async function loadChart(code) {
     chartTitle.textContent = `${state.selectedName || code} (${code}) 技術分析圖`;
     chartMeta.textContent = "載入中…";
     $("#analysisPanel").style.display = "none";
     try {
-      const fetchMonths = state.months + MA_BUFFER_MONTHS;
-      const res = await fetch(`/api/history?code=${encodeURIComponent(code)}&months=${fetchMonths}`);
+      const res = await fetch(`/api/history?code=${encodeURIComponent(code)}&months=${FETCH_ALL_MONTHS}`);
       const data = await res.json();
-      const allPoints = withMovingAverages(parseHistoryRows(data.rows || []));
-      const displayCount = state.months * TRADING_DAYS_PER_MONTH;
-      const points = allPoints.slice(-displayCount);
+      const points = withMovingAverages(parseHistoryRows(data.rows || []));
 
       renderChartLegend();
-      drawChart(points);
-      renderAnalysisPanel(points, code);
-
       if (points.length) {
-        const first = points[0].close, last = points[points.length - 1].close;
-        const pct = ((last - first) / first) * 100;
-        chartMeta.innerHTML = "";
-        const span = document.createElement("span");
-        span.className = directionClass(pct);
-        span.textContent = `區間 ${directionArrow(pct)} ${fmtNum(Math.abs(pct))}%`;
-        chartMeta.appendChild(span);
+        drawChart(points);
+        renderAnalysisPanel(points, code);
       } else {
+        destroyPriceChart();
+        $("#chart").innerHTML = "";
         chartMeta.textContent = "查無歷史資料";
       }
     } catch (err) {
@@ -455,28 +375,16 @@
     chartMeta.textContent = "載入中…";
     $("#analysisPanel").style.display = "none";
     try {
-      const fetchMonths = state.months + MA_BUFFER_MONTHS;
-      const res = await fetch(`/api/index_history?key=${encodeURIComponent(key)}&months=${fetchMonths}`);
+      const res = await fetch(`/api/index_history?key=${encodeURIComponent(key)}&months=${FETCH_ALL_MONTHS}`);
       const data = await res.json();
-      const allPoints = withMovingAverages(parseHistoryRows(data.rows || []));
-      const displayCount = state.months * TRADING_DAYS_PER_MONTH;
-      const points = allPoints.slice(-displayCount);
+      const points = withMovingAverages(parseHistoryRows(data.rows || []));
 
       renderChartLegend();
-      drawChart(points);
-
       if (points.length) {
-        const last = points[points.length - 1];
-        const first = points[0].close;
-        const pct = ((last.close - first) / first) * 100;
-        const dateStr = last.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
-        chartMeta.innerHTML = "";
-        chartMeta.appendChild(document.createTextNode(`最後收盤日 ${dateStr}：${fmtNum(last.close)}　`));
-        const span = document.createElement("span");
-        span.className = directionClass(pct);
-        span.textContent = `區間 ${directionArrow(pct)} ${fmtNum(Math.abs(pct))}%`;
-        chartMeta.appendChild(span);
+        drawChart(points);
       } else {
+        destroyPriceChart();
+        $("#chart").innerHTML = "";
         chartMeta.textContent = "查無歷史資料";
       }
     } catch (err) {
@@ -628,18 +536,14 @@
     panel.appendChild(disclaimer);
   }
 
-  function minutesSinceOpen(timeStr) {
-    const parts = timeStr.split(":").map(Number);
-    const h = parts[0], m = parts[1] || 0;
-    return (h * 60 + m) - (9 * 60);
-  }
-
   async function renderIntradayChart() {
     const code = state.selectedCode;
     chartTitle.textContent = `${state.selectedName || code} (${code}) 分時走勢`;
     $("#analysisPanel").style.display = "none";
     $("#chartLegend").innerHTML = "";
-    svg.innerHTML = "";
+    destroyPriceChart();
+    const container = $("#chart");
+    container.innerHTML = "";
     chartMeta.textContent = "載入中…";
 
     let data;
@@ -659,6 +563,7 @@
       return;
     }
 
+    const tradeDate = data.trade_date || new Date().toLocaleDateString("sv-SE");
     if (data.trade_date) {
       const todayStr = new Date().toLocaleDateString("sv-SE"); // yyyy-mm-dd
       const label = data.trade_date === todayStr
@@ -667,124 +572,85 @@
       chartTitle.textContent = `${state.selectedName || code} (${code}) ${label}分時走勢`;
     }
 
-    const { x0, x1, y0, y1 } = plotArea();
-    const TRADING_MINUTES = 270; // 9:00-13:30
-    const xAt = (p) => x0 + Math.min(1, Math.max(0, minutesSinceOpen(p.time) / TRADING_MINUTES)) * (x1 - x0);
-    const prices = points.map((p) => p.price);
-    if (data.prev_close) prices.push(data.prev_close);
-    let min = Math.min(...prices), max = Math.max(...prices);
-    if (min === max) { min -= 1; max += 1; }
-    const pad = (max - min) * 0.1;
-    min -= pad; max += pad;
-    const yAt = (v) => y1 - ((v - min) / (max - min)) * (y1 - y0);
+    // lightweight-charts 的時間軸一律用 UTC 的 getter 格式化顯示（不管使用者瀏覽器在哪個
+    // 時區，顯示結果都一樣）——所以這裡故意不要換算成真正的 UTC，而是把台灣本地時間
+    // 字串直接「當成」UTC 餵進去，這樣畫出來的時間軸才會穩定顯示台灣盤中時間
+    // 09:00-13:30，不會因為使用者的系統時區不同而跑掉（這是 lightweight-charts
+    // 官方文件建議的「固定單一交易所時區」標準做法）。
+    const toTimestamp = (timeStr) => Math.floor(new Date(`${tradeDate}T${timeStr}Z`).getTime() / 1000);
 
-    const ns = "http://www.w3.org/2000/svg";
-    const g = document.createElementNS(ns, "g");
-
-    const steps = 4;
-    for (let i = 0; i <= steps; i++) {
-      const v = min + ((max - min) * i) / steps;
-      const y = yAt(v);
-      const line = document.createElementNS(ns, "line");
-      line.setAttribute("x1", x0); line.setAttribute("x2", x1);
-      line.setAttribute("y1", y); line.setAttribute("y2", y);
-      line.setAttribute("class", i === 0 ? "baseline" : "gridline");
-      g.appendChild(line);
-      const label = document.createElementNS(ns, "text");
-      label.setAttribute("x", x0 - 8); label.setAttribute("y", y + 3);
-      label.setAttribute("text-anchor", "end"); label.setAttribute("class", "axis-label");
-      label.textContent = fmtNum(v);
-      g.appendChild(label);
-    }
-    ["09:00", "10:30", "12:00", "13:30"].forEach((t, i) => {
-      const x = x0 + (i / 3) * (x1 - x0);
-      const label = document.createElementNS(ns, "text");
-      label.setAttribute("x", x); label.setAttribute("y", y1 + 16);
-      label.setAttribute("text-anchor", i === 0 ? "start" : i === 3 ? "end" : "middle");
-      label.setAttribute("class", "axis-label");
-      label.textContent = t;
-      g.appendChild(label);
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth,
+      height: 340,
+      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
+      grid: {
+        vertLines: { color: cssVar("--gridline") },
+        horzLines: { color: cssVar("--gridline") },
+      },
+      rightPriceScale: { borderColor: cssVar("--border") },
+      timeScale: { borderColor: cssVar("--border"), timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
     });
+    priceChart = chart;
+
+    const areaSeries = chart.addSeries(LightweightCharts.AreaSeries, {
+      lineColor: cssVar("--series-1"), lineWidth: 2,
+      topColor: hexAlpha(cssVar("--series-1"), "33"), bottomColor: hexAlpha(cssVar("--series-1"), "00"),
+      priceLineVisible: false,
+    });
+    areaSeries.setData(points.map((p) => ({ time: toTimestamp(p.time), value: p.price })));
 
     if (data.prev_close) {
-      const py = yAt(data.prev_close);
-      const refLine = document.createElementNS(ns, "line");
-      refLine.setAttribute("x1", x0); refLine.setAttribute("x2", x1);
-      refLine.setAttribute("y1", py); refLine.setAttribute("y2", py);
-      refLine.setAttribute("class", "crosshair");
-      g.appendChild(refLine);
-      const refLabel = document.createElementNS(ns, "text");
-      refLabel.setAttribute("x", x1); refLabel.setAttribute("y", py - 4);
-      refLabel.setAttribute("text-anchor", "end"); refLabel.setAttribute("class", "axis-label");
-      refLabel.textContent = `昨收 ${fmtNum(data.prev_close)}`;
-      g.appendChild(refLabel);
+      areaSeries.createPriceLine({
+        price: data.prev_close, color: cssVar("--text-muted"), lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed, title: `昨收 ${fmtNum(data.prev_close)}`,
+      });
     }
 
-    let areaPath = `M ${xAt(points[0])} ${y1} `;
-    points.forEach((p) => { areaPath += `L ${xAt(p)} ${yAt(p.price)} `; });
-    areaPath += `L ${xAt(points[points.length - 1])} ${y1} Z`;
-    const area = document.createElementNS(ns, "path");
-    area.setAttribute("d", areaPath); area.setAttribute("class", "price-area");
-    g.appendChild(area);
+    chart.timeScale().fitContent();
 
-    let linePath = "";
-    points.forEach((p, i) => { linePath += (i === 0 ? "M " : "L ") + xAt(p) + " " + yAt(p.price) + " "; });
-    const line = document.createElementNS(ns, "path");
-    line.setAttribute("d", linePath);
-    line.setAttribute("stroke", "var(--series-1)");
-    line.setAttribute("stroke-width", "2");
-    line.setAttribute("fill", "none");
-    line.setAttribute("stroke-linecap", "round");
-    g.appendChild(line);
+    const pointByTime = new Map(points.map((p) => [toTimestamp(p.time), p]));
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.point) { tooltip.style.display = "none"; return; }
+      const p = pointByTime.get(param.time);
+      if (!p) { tooltip.style.display = "none"; return; }
 
-    const last = points[points.length - 1];
-    const dot = document.createElementNS(ns, "circle");
-    dot.setAttribute("cx", xAt(last)); dot.setAttribute("cy", yAt(last.price));
-    dot.setAttribute("r", 4); dot.setAttribute("class", "end-dot");
-    g.appendChild(dot);
-
-    const hitRect = document.createElementNS(ns, "rect");
-    hitRect.setAttribute("x", x0); hitRect.setAttribute("y", y0);
-    hitRect.setAttribute("width", x1 - x0); hitRect.setAttribute("height", y1 - y0);
-    hitRect.setAttribute("fill", "transparent");
-    g.appendChild(hitRect);
-    hitRect.addEventListener("pointermove", (evt) => {
-      const pt = svg.createSVGPoint();
-      pt.x = evt.clientX; pt.y = evt.clientY;
-      const svgP = pt.matrixTransform(svg.getScreenCTM().inverse());
-      const ratio = Math.min(1, Math.max(0, (svgP.x - x0) / (x1 - x0)));
-      const targetMin = ratio * TRADING_MINUTES;
-      let nearest = points[0];
-      for (const p of points) {
-        if (Math.abs(minutesSinceOpen(p.time) - targetMin) < Math.abs(minutesSinceOpen(nearest.time) - targetMin)) nearest = p;
-      }
       tooltip.style.display = "block";
       tooltip.innerHTML = "";
       const dEl = document.createElement("div");
       dEl.className = "t-date";
-      dEl.textContent = nearest.time.slice(0, 5);
+      dEl.textContent = p.time.slice(0, 5);
       const vEl = document.createElement("div");
       vEl.className = "t-row";
       const valSpan = document.createElement("span");
       valSpan.className = "val";
-      valSpan.textContent = fmtNum(nearest.price);
+      valSpan.textContent = fmtNum(p.price);
       vEl.appendChild(valSpan);
       tooltip.append(dEl, vEl);
 
       const wrapRect = $("#chartWrap").getBoundingClientRect();
-      const svgRect = svg.getBoundingClientRect();
-      const screenX = svgRect.left + (xAt(nearest) / VB_W) * svgRect.width - wrapRect.left;
+      const containerRect = container.getBoundingClientRect();
+      const screenX = containerRect.left + param.point.x - wrapRect.left;
       const tw = tooltip.offsetWidth;
-      const onRightHalf = ratio > 0.5;
+      const onRightHalf = param.point.x > container.clientWidth / 2;
       let left = onRightHalf ? screenX - tw - 14 : screenX + 14;
       left = Math.max(4, Math.min(left, wrapRect.width - tw - 4));
       tooltip.style.left = left + "px";
       tooltip.style.top = "8px";
     });
-    hitRect.addEventListener("pointerleave", () => { tooltip.style.display = "none"; });
 
-    svg.appendChild(g);
+    const resizeObserver = new ResizeObserver((entries) => {
+      const w = entries[0].contentRect.width;
+      if (w > 0) chart.applyOptions({ width: w });
+    });
+    resizeObserver.observe(container);
+    const originalRemove = chart.remove.bind(chart);
+    chart.remove = () => { resizeObserver.disconnect(); originalRemove(); };
 
+    priceChartRedraw = () => renderIntradayChart();
+    activeChartRedraws.add(priceChartRedraw);
+
+    const last = points[points.length - 1];
     const base = data.prev_close || points[0].price;
     const pct = ((last.price - base) / base) * 100;
     chartMeta.innerHTML = "";
@@ -806,15 +672,6 @@
     else loadChart(code);
   }
 
-  // 區間按鈕的月數階梯，滑鼠滾輪縮放時也沿用同一組數值（1個月～20年）
-  const RANGE_LADDER = [1, 2, 3, 6, 12, 24, 36, 60, 120, 240];
-
-  function monthsLabel(m) {
-    if (m < 12) return `${m}個月`;
-    const y = m / 12;
-    return `${Number.isInteger(y) ? y : y.toFixed(1)}年`;
-  }
-
   function applyRangeButtons() {
     document.querySelectorAll(".ranges button[data-months]").forEach((b) => {
       b.classList.toggle("active", parseInt(b.dataset.months, 10) === state.months);
@@ -826,48 +683,26 @@
     state.viewMode = "daily";
     state.months = months;
     applyRangeButtons();
-    if (state.selectedIsIndex) loadIndexChart(state.selectedIndexKey, state.selectedName);
-    else if (state.selectedCode) loadChart(state.selectedCode);
+    // 資料整批早就抓回來了（loadChart／loadIndexChart 一律抓全部歷史），按鈕只是把
+    // 可視範圍移過去，純前端操作；真的還沒有圖（例如切換到別的視圖後第一次點）
+    // 才回頭重新載入一次。
+    if (priceChart && priceChartPoints.length) {
+      applyVisibleMonths(months);
+    } else if (state.selectedIsIndex) {
+      loadIndexChart(state.selectedIndexKey, state.selectedName);
+    } else if (state.selectedCode) {
+      loadChart(state.selectedCode);
+    }
   }
 
   document.querySelectorAll(".ranges button[data-months]").forEach((btn) => {
     btn.addEventListener("click", () => switchToMonths(parseInt(btn.dataset.months, 10)));
   });
 
-  // 在走勢圖上滾滑鼠滾輪可以連續縮放時間區間，不用一直找按鈕點
-  const rangeHint = $("#rangeHint");
-  let wheelAccum = 0;
-  let wheelHideTimer = null;
-  let wheelFetchTimer = null;
-
-  $("#chartWrap").addEventListener("wheel", (e) => {
-    if (state.viewMode === "intraday" || (!state.selectedCode && !state.selectedIsIndex)) return;
-    e.preventDefault();
-    wheelAccum += e.deltaY;
-    const STEP = 60;
-    if (Math.abs(wheelAccum) < STEP) return;
-    const dir = wheelAccum > 0 ? 1 : -1; // 往下滾＝拉長區間，往上滾＝縮短
-    wheelAccum = 0;
-
-    let idx = RANGE_LADDER.reduce((closest, v, i) =>
-      Math.abs(v - state.months) < Math.abs(RANGE_LADDER[closest] - state.months) ? i : closest, 0);
-    idx = Math.min(RANGE_LADDER.length - 1, Math.max(0, idx + dir));
-    const months = RANGE_LADDER[idx];
-    if (months === state.months) return;
-
-    state.months = months;
-    state.viewMode = "daily";
-    applyRangeButtons();
-    rangeHint.textContent = monthsLabel(months);
-    rangeHint.style.display = "block";
-    clearTimeout(wheelHideTimer);
-    clearTimeout(wheelFetchTimer);
-    wheelFetchTimer = setTimeout(() => {
-      if (state.selectedIsIndex) loadIndexChart(state.selectedIndexKey, state.selectedName);
-      else if (state.selectedCode) loadChart(state.selectedCode);
-      wheelHideTimer = setTimeout(() => { rangeHint.style.display = "none"; }, 1200);
-    }, 250);
-  }, { passive: false });
+  // 區間縮放／平移交給 lightweight-charts 內建的滑鼠滾輪縮放+拖曳平移處理，在
+  // 「整批已經抓回來的資料」裡面連續探索，不用再自己刻一套固定階梯＋重新fetch的
+  // 邏輯——這就是Yahoo股市那種「一次載入、區間內自由滑動縮放」的體驗；月/年按鈕
+  // 則是快速跳到對應範圍的捷徑，一樣不用重新打API（見 applyVisibleMonths）。
 
   $("#intradayBtn").addEventListener("click", () => {
     if (state.selectedIsIndex) return; // 指數目前不支援分時走勢
@@ -879,7 +714,12 @@
 
   $("#bollingerToggle").addEventListener("change", (e) => {
     state.showBollinger = e.target.checked;
-    if (state.selectedIsIndex) loadIndexChart(state.selectedIndexKey, state.selectedName);
-    else if (state.selectedCode && state.viewMode === "daily") loadChart(state.selectedCode);
+    if (state.viewMode !== "daily") return; // 分時走勢沒有布林通道可以切換
+    renderChartLegend();
+    // 布林線早就畫好了，切換只是開關visible，不會把使用者目前縮放/平移的位置弄丟
+    if (priceChartBollSeries) {
+      priceChartBollSeries.upper.applyOptions({ visible: state.showBollinger });
+      priceChartBollSeries.lower.applyOptions({ visible: state.showBollinger });
+    }
   });
 
