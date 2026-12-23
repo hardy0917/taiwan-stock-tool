@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隔日沖分點雷達</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --text:#e6e8ec; --muted:#9aa3b2;
+  --accent:#3b82f6; --accent-bg:#1e3a66; --up:#ef4444; --up-bg:rgba(239,68,68,.12); --down:#22c55e; --down-bg:rgba(34,197,94,.12);
+  --warn:#f59e0b; --chip:#232834;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 2px}
+.sub{color:var(--muted);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:14px 0;overflow:hidden}
+.panel>.hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.panel>.hd b{font-size:15px}
+.panel>.bd{padding:10px 14px}
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--panel2)}
+.tabs button{background:none;border:0;border-right:1px solid var(--line);color:var(--text);padding:9px 14px;cursor:pointer;font:inherit;white-space:nowrap}
+.tabs button.on{background:var(--accent);color:#fff;font-weight:700}
+.note{color:var(--muted);font-size:12.5px;padding:8px 14px}
+.tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tbl th{color:var(--muted);font-weight:500;font-size:12.5px;text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl th.l,.tbl td.l{text-align:left}
+.tbl tr:hover td{background:rgba(255,255,255,.02)}
+.scroll{overflow-x:auto}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)}
+.upbg{background:var(--up-bg)} .downbg{background:var(--down-bg)}
+.chip{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:1px 3px 1px 0;font-size:12px}
+.chip.dt{border-color:#7f1d1d} .chip.sw{border-color:#14532d} .chip.lean{border-color:#78350f}
+.tag{display:inline-block;font-size:11px;border-radius:3px;padding:0 5px;margin-left:4px;background:var(--chip);color:var(--muted)}
+.bar{position:relative;height:18px;background:var(--chip);border-radius:3px;min-width:90px;overflow:hidden}
+.bar>i{position:absolute;left:0;top:0;bottom:0;background:var(--down-bg);border-right:2px solid var(--down)}
+.bar>span{position:relative;font-size:12px;padding:0 6px;line-height:18px}
+.k{display:inline-block;width:20px;text-align:center;border-radius:3px;font-weight:700;font-size:12px}
+.k.R{background:var(--up-bg);color:var(--up)} .k.G{background:var(--down-bg);color:var(--down)} .k.f{background:var(--chip);color:var(--muted)}
+.story{padding:10px 14px;border-bottom:1px solid var(--line)}
+.story:last-child{border-bottom:0}
+.story h3{margin:0 0 4px;font-size:15px}
+.story p{margin:4px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.stat .v{font-size:22px;font-weight:700}
+.stat .l{color:var(--muted);font-size:12.5px}
+details>summary{cursor:pointer;color:var(--muted);padding:8px 14px}
+.warn{color:var(--warn)}
+a{color:#60a5fa;text-decoration:none}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:0 14px;align-items:start}
+@media (max-width:760px){ .grid2{grid-template-columns:1fr} }
+tr.minor td{color:var(--muted)}
+.tag.warn{color:var(--warn)} .tag.bad{color:var(--down)}
+@media (max-width:640px){ .wrap{padding:10px} .tbl th,.tbl td{padding:6px 7px} }
+</style>
+<link rel="stylesheet" href="/radar/static/theme.css">
+<script src="/radar/static/theme.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+    <div><h1>隔日沖分點雷達 <a href="bottom.html" style="font-size:14px;font-weight:500;margin-left:8px">抄底雷達 →</a> <a href="pairs.html" style="font-size:14px;font-weight:500;margin-left:8px">同族群配對 →</a> <a href="sectors.html" style="font-size:14px;font-weight:500;margin-left:8px">族群強度 →</a></h1><div class="sub" id="meta"></div></div>
+    <form id="find" style="display:flex;gap:6px;align-items:center">
+      <input id="q" placeholder="個股分析：任何代號或名稱" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:5px;padding:5px 9px;font:inherit;width:170px">
+      <button style="background:var(--accent);border:0;color:#fff;border-radius:5px;padding:5px 12px;font:inherit;cursor:pointer">開啟</button>
+    </form>
+  </div>
+  <div class="sub warn" id="findmsg"></div>
+  <div class="sub" id="upd" style="display:none;margin-top:4px"></div>
+
+  <div class="panel">
+    <div class="hd"><b>隔日沖分點</b><span class="sub" id="dtsub"></span></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="note" id="defn"></div>
+    <div class="scroll"><table class="tbl" id="dtbl"></table></div>
+  </div>
+
+  <div class="panel" id="dtpanel">
+    <div class="hd"><b id="wtitle"></b><span class="sub" id="wsub"></span></div>
+    <div class="note" id="wnote"></div>
+    <div class="scroll"><table class="tbl" id="wtbl"></table></div>
+    <details><summary>當沖回測細節：各組比較、每月表現、累積損益</summary>
+      <div class="scroll"><table class="tbl" id="dtb"></table></div>
+      <div class="grid2">
+        <div class="scroll"><table class="tbl" id="dtm"></table></div>
+        <div><div class="note" style="padding-bottom:0">累積損益（每天平均一筆、扣成本，單位 %）</div><div id="curve" style="height:220px"></div></div>
+      </div>
+    </details>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b id="stitle"></b><span class="sub" id="ssub"></span></div>
+    <div class="note warn" id="sweak" hidden></div>
+    <div class="scroll"><table class="tbl" id="stbl"></table></div>
+    <details><summary id="othersum"></summary><div class="scroll"><table class="tbl" id="otbl"></table></div></details>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>各隔日沖分點動向</b><span class="sub">前一天買的今天賣了多少、今天又買了什麼</span></div>
+    <div id="stories"></div>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>其他分點分類</b><span class="sub">同樣只看漲停股買超 3,000 萬以上的紀錄</span></div>
+    <div class="scroll"><table class="tbl" id="otherbr"></table></div>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>回測：這個訊號準不準？</b><span class="sub" id="btsub"></span></div>
+    <div class="bd">
+      <div class="grid" id="btgrid"></div>
+      <p class="sub" style="margin-top:10px">AUC 0.5 = 跟擲硬幣一樣，0.6 以上才算有些參考價值。Brier 分數越低越好，要比「只用歷史平均」低才代表模型有用。</p>
+    </div>
+    <div class="scroll"><table class="tbl" id="bucket"></table></div>
+    <div class="scroll"><table class="tbl" id="calib"></table></div>
+    <div class="scroll"><table class="tbl" id="coef"></table></div>
+  </div>
+
+  <p class="sub">資料來源：證交所、櫃買中心每日行情；券商分點為 MoneyDJ 系統「主力進出」前 15 大買賣超。金額以收盤價估算。本頁只是統計工具，不構成投資建議。</p>
+</div>
+
+<script src="stocks/index.js"></script>
+<script>
+const DATA = /*__DATA__*/null;
+const PAGES = window.STOCK_PAGES || {};
+const codeCell = c => PAGES[c] ? `<a href="stocks/${c}.html" title="個股價量籌碼分析">${c}</a>` : c;
+const $ = id => document.getElementById(id);
+const md = d => d ? (+d.slice(5,7)) + '/' + (+d.slice(8,10)) : '';
+const pct = (x, nd=1) => x == null ? '—' : (x*100).toFixed(nd) + '%';
+const spct = (x, nd=1) => x == null ? '—' : (x > 0 ? '+' : '') + (x*100).toFixed(nd) + '%';
+const cls = x => x == null ? 'muted' : x > 0 ? 'up' : x < 0 ? 'down' : '';
+const e8 = x => x == null ? '—' : (x > 0 ? '+' : '') + x.toFixed(2);
+const yi = x => x == null ? '—' : Math.abs(x) < 0.1 ? Math.round(x * 1e4).toLocaleString() + ' 萬' : x.toFixed(2) + ' 億';
+const wan = x => x == null ? '—' : (x > 0 ? '+' : '') + Math.round(x).toLocaleString() + ' 萬';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const price = x => x == null ? '—' : x.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+const kbadge = k => k == null ? '<span class="muted">—</span>' : `<span class="k ${k === '-' ? 'f' : k}">${k === 'R' ? '紅' : k === 'G' ? '綠' : '平'}</span>`;
+const pbar = p => p == null ? '<span class="muted">資料不足</span>' : `<div class="bar"><i style="width:${Math.round(p*100)}%"></i><span>${pct(p,0)}</span></div>`;
+const chipCls = c => c === '隔日沖' ? 'dt' : c === '波段' ? 'sw' : c === '偏隔日沖' ? 'lean' : '';
+
+let cur = null;
+try { cur = localStorage.getItem('dtRadarDate'); } catch (e) {}
+
+function init(){
+  if (!DATA || !DATA.dates || !DATA.dates.length) { document.body.innerHTML = '<p style="padding:20px">還沒有資料，請先更新資料</p>'; return; }
+  const P = DATA.params;
+  $('meta').textContent = `資料 ${P.data_from} ~ ${P.data_to}（${P.n_days} 個交易日）· 產生於 ${DATA.generated_at}`;
+  if (!DATA.per[cur]) cur = DATA.dates[0];
+  $('tabs').innerHTML = DATA.dates.map(d => `<button data-d="${d}">${md(d)}</button>`).join('');
+  $('tabs').onclick = e => { const d = e.target.dataset.d; if (d) { cur = d; try{localStorage.setItem('dtRadarDate', d)}catch(e){}; render(); } };
+  renderBacktest();
+  render();
+  let busy = false;
+  $('find').onsubmit = e => {
+    e.preventDefault();
+    const v = $('q').value.trim();
+    if (!v || busy) return;
+    busy = true;
+    $('findmsg').textContent = `正在準備「${v}」的分析（第一次查要抓 60 天分點資料，大約 20–40 秒）…`;
+    fetch('api/stock?q=' + encodeURIComponent(v)).then(r => r.json()).then(j => {
+      if (j.ok) location.href = j.url;
+      else { busy = false; $('findmsg').textContent = j.error; }
+    }).catch(err => { busy = false; $('findmsg').textContent = '產生失敗：' + err; });
+  };
+  // 顯示更新進度，更新完自動重新整理
+  let wasUpdating = false;
+  const tick = () => fetch('api/status').then(r => r.json()).then(s => {
+    const el = $('upd');
+    el.style.display = '';
+    if (s.state === 'updating') {
+      wasUpdating = true;
+      el.innerHTML = `<span class="warn">資料更新中（${s.step}/${s.total}）${esc(s.message)}…</span> 完成後會自動重新整理`;
+      setTimeout(tick, 2000);
+      return;
+    }
+    if (wasUpdating && s.state === 'idle' && s.message !== '已是最新資料') { location.reload(); return; }
+    el.innerHTML = (s.state === 'error' ? `<span class="down">更新失敗：${esc(s.error)}</span> · `
+      : s.finished ? `最後檢查更新 ${new Date(s.finished * 1000).toLocaleTimeString()}（${esc(s.message)}） · ` : '') + `<a href="#" id="updbtn">檢查更新</a>`;
+    $('updbtn').onclick = e => { e.preventDefault(); fetch('api/update').then(() => { wasUpdating = true; setTimeout(tick, 500); }); };
+  }).catch(() => {});
+  tick();
+  const qs = new URLSearchParams(location.search).get('q');  // 從個股頁、抄底頁跳過來
+  if (qs) { $('q').value = qs; $('find').requestSubmit(); }
+}
+
+function render(){
+  const P = DATA.params, D = DATA.per[cur];
+  [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.d === cur));
+  const nd = D.next_date ? md(D.next_date) : '明天';
+  $('dtsub').textContent = `${md(cur)} 漲停買進 → ${D.next_date ? md(D.next_date) + ' 的結果' : '明天注意賣壓'} · 金額單位億元`;
+  $('defn').innerHTML = `隔日沖分點 = 近 ${D.window} 個交易日在漲停股買超 ${P.big_buy/1e4} 萬以上至少 ${D.min_n} 次，其中 ${pct(P.min_flip_rate,0)} 以上隔天就賣掉 ${pct(P.flip_ratio,0)} 以上的分點，目前 <b>${D.dt_branches.length}</b> 個，每天重算。${md(cur)} 加權指數 <span class="${cls(D.taiex_pct)}">${D.taiex_pct == null ? '—' : (D.taiex_pct>0?'+':'') + D.taiex_pct + '%'}</span>。`;
+  $('dtbl').innerHTML = `<tr><th class="l">分點</th><th>近期大買次數</th><th>隔天賣 7 成以上</th><th>隔天平均賣出</th><th>推估隔天賣出損益</th><th>期間買超(億)</th></tr>` +
+    (D.dt_branches.length ? D.dt_branches.map(b => `<tr><td class="l">${esc(b.branch)}</td><td>${b.n_known}</td><td>${pct(b.rate,0)}</td><td>${pct(b.avg_ratio,0)}</td><td class="${cls(b.pnl)}">${wan(b.pnl)}</td><td>${b.buy_amt?.toFixed(2) ?? '—'}</td></tr>`).join('')
+      : `<tr><td class="l muted" colspan="6">這一天沒有分點符合條件</td></tr>`);
+
+  renderWatch(D, nd);
+  const withDt = D.stocks.filter(s => s.dt_amt > 0), others = D.stocks.filter(s => !(s.dt_amt > 0));
+  $('stitle').textContent = `${md(cur)} 隔日沖分點漲停買進的股票`;
+  $('ssub').textContent = `${withDt.length} 檔 · 機率是模型用「這天之前」的資料算的，${D.has_next ? '右邊是實際結果，可以對答案' : '明天收盤後就能對答案'}`;
+  const weak = [['綠K', DATA.backtest.green], ['收跌', DATA.backtest.down]].filter(([, m]) => !(m.auc >= 0.55));
+  $('sweak').hidden = !weak.length;
+  $('sweak').textContent = weak.length ? `⚠ ${weak.map(([n, m]) => `${n}模型 AUC ${m.auc?.toFixed(2) ?? '—'}`).join('、')}：到目前為止的回測跟用猜的差不多，下面的機率先不要拿來判斷。` : '';
+  const head = `<tr><th class="l">代號</th><th class="l">名稱</th><th>收盤</th><th>漲跌</th><th>隔日沖<br>買超(億)</th><th>占當天<br>成交</th><th>預估<br>賣壓</th><th>鎖單</th><th class="l">${nd} 綠K機率</th><th class="l">${nd} 收跌機率</th>${D.has_next ? `<th>${nd}<br>開盤</th><th>${nd}<br>收盤</th><th>K棒</th>` : ''}<th class="l">哪些分點買</th></tr>`;
+  const chip = b => `<span class="chip ${chipCls(b.cls)}" title="${esc(b.cls || '未分類')}${b.rate!=null ? ' · 隔天賣7成以上 ' + pct(b.rate,0) + '（' + b.n + ' 次）' : ''}">${esc(b.branch)} <span class="up">${e8(b.amt)}</span></span>`;
+  const chips = s => {
+    const tagged = s.buyers.filter(b => b.cls && b.amt >= 0.05), rest = s.buyers.filter(b => !b.cls);
+    const more = rest.length ? `<span class="chip muted" title="${esc(rest.map(b => b.branch + ' ' + e8(b.amt)).join('\n'))}">其他大買 ${rest.length} 家</span>` : '';
+    return tagged.map(chip).join('') + more || '<span class="muted">—</span>';
+  };
+  const row = s => `<tr><td class="l">${codeCell(s.code)}</td><td class="l">${esc(s.name)}${s.consec ? '<span class="tag">連板</span>' : ''}${s.one_bar ? '<span class="tag">開盤漲停</span>' : ''}</td>
+    <td class="upbg">${price(s.close)}</td><td class="upbg up">${spct(s.pct)}</td><td>${s.dt_amt ? e8(s.dt_amt) : '—'}</td><td>${s.dt_ratio ? pct(s.dt_ratio) : '—'}</td><td>${pct(s.pressure)}</td><td>${pct(s.lock,0)}</td>
+    <td class="l">${pbar(s.p_green)}</td><td class="l">${pbar(s.p_down)}</td>
+    ${D.has_next ? `<td class="${cls(s.gap1)}">${spct(s.gap1)}</td><td class="${cls(s.ret1)}">${spct(s.ret1)}</td><td>${kbadge(s.k1)}</td>` : ''}
+    <td class="l">${chips(s)}</td></tr>`;
+  $('stbl').innerHTML = head + (withDt.length ? withDt.map(row).join('') : `<tr><td class="l muted" colspan="14">沒有隔日沖分點買進的漲停股</td></tr>`);
+  $('othersum').textContent = `其他 ${others.length} 檔漲停股（沒有隔日沖分點買進）`;
+  $('otbl').innerHTML = head + others.map(row).join('');
+
+  $('stories').innerHTML = D.details.length ? D.details.map(b => {
+    const pd = md(b.prev_date);
+    let t1 = b.prev.length
+      ? `${pd} 買進 ${b.prev.length} 檔漲停股：${b.prev.map(x => esc(x.name)).join('、')}，共 <b>${yi(b.prev_amt)}</b>，${md(cur)} 賣出 <b>${pct(b.prev_ratio,0)}</b>${b.prev_pnl != null ? `，推估扣證交稅 <b class="${cls(b.prev_pnl)}">${wan(b.prev_pnl)}</b>` : ''}。`
+      : `${pd} 沒有大買漲停股。`;
+    let t2 = b.today.length
+      ? `${md(cur)} 又買進 ${b.today.length} 檔漲停股：${b.today.map(x => esc(x.name)).join('、')}，共 <b>${yi(b.today_amt)}</b>${D.has_next ? '' : '，明天賣壓？'}`
+      : `${md(cur)} 沒有買進漲停股。`;
+    const tbl = b.prev.length ? `<div class="scroll"><table class="tbl"><tr><th class="l">代號</th><th class="l">名稱</th><th>${pd} 收盤</th><th>買超(張)</th><th>買超(億)</th><th>${md(cur)} 賣出</th><th>推估損益</th></tr>` +
+      b.prev.map(x => `<tr><td class="l">${codeCell(x.code)}</td><td class="l">${esc(x.name)}</td><td>${price(x.close)}</td><td>${x.net.toLocaleString()}</td><td>${e8(x.amt)}</td><td>${x.ratio != null ? pct(x.ratio,0) : x.upper != null ? '< ' + pct(x.upper,0) : '—'}</td><td class="${cls(x.pnl)}">${wan(x.pnl)}</td></tr>`).join('') + `</table></div>` : '';
+    return `<div class="story"><h3>${esc(b.branch)} <span class="sub">近期大買 ${b.n_known} 次，隔天賣掉 7 成以上占 ${pct(b.rate,0)}</span></h3><p>${t1} ${t2}</p>${tbl}</div>`;
+  }).join('') : '<div class="story muted">這一天沒有隔日沖分點</div>';
+
+  const brRows = (list, label) => list.map(b => `<tr><td class="l"><span class="chip ${chipCls(label)}">${label}</span></td><td class="l">${esc(b.branch)}</td><td>${b.n_known}</td><td>${pct(b.rate,0)}</td><td>${pct(b.avg_ratio,0)}</td><td>${b.buy_amt?.toFixed(2) ?? '—'}</td></tr>`).join('');
+  $('otherbr').innerHTML = `<tr><th class="l">類型</th><th class="l">分點</th><th>大買次數</th><th>隔天賣 7 成以上</th><th>隔天平均賣出</th><th>期間買超(億)</th></tr>` +
+    brRows(D.lean_branches, '偏隔日沖') + brRows(D.swing_branches, '波段') +
+    `<tr><td class="l muted" colspan="6">偏隔日沖：次數未達門檻但隔天賣 7 成以上的比例 ≥ ${pct(DATA.params.lean_rate,0)}。波段：隔天賣 7 成以上的比例 ≤ ${pct(DATA.params.swing_rate,0)}，買了傾向續抱。</td></tr>`;
+}
+
+function renderWatch(D, nd){
+  const T = DATA.daytrade;
+  if (!T) { $('dtpanel').style.display = 'none'; return; }
+  const M = T.main, th = pct(T.threshold, 0), cost = pct(T.cost, 1);
+  $('wtitle').textContent = `${nd} 當沖觀察名單`;
+  $('wsub').textContent = `${md(cur)} 隔日沖買超占成交 ${th} 以上、且至少 ${T.min_amt/1e4} 萬的漲停股 · 回測做法：${nd} 開盤放空、收盤回補（現股當沖先賣）`;
+  $('wnote').innerHTML = `回測 ${M.n} 筆（${M.days} 天），扣 ${cost} 成本後平均 <b class="${cls(M.net)}">${spct(M.net, 2)}</b>、勝率 <b>${pct(M.win, 0)}</b>；
+    每天平均一筆算，賺錢的天數 ${pct(M.day_win, 0)}、最差的一天 <span class="${cls(M.worst_day)}">${spct(M.worst_day)}</span>、累積最大回落 <span class="${cls(M.maxdd)}">${spct(M.maxdd)}</span>。
+    <span class="warn">${th} 這個門檻是看過資料後挑的，實際表現可能比較差。</span>隔天開盤就漲停（很難空）、處置中（不能一般當沖）的不算在回測裡。能不能先賣請以券商下單畫面為準。`;
+  const head = `<tr><th class="l">代號</th><th class="l">名稱</th><th>收盤</th><th>隔日沖<br>占成交</th><th>隔日沖<br>買超(億)</th><th>鎖單</th><th class="l">注意</th>${D.has_next ? `<th>${nd}<br>開盤</th><th>開盤→<br>收盤</th><th>放空損益<br>(扣成本)</th>` : ''}</tr>`;
+  const rows = D.watch.map(w => {
+    const tags = [w.main ? '' : '<span class="tag">3–8% 次要</span>', w.consec ? '<span class="tag">連板</span>' : '', w.one_bar ? '<span class="tag">今天開盤漲停</span>' : '',
+      w.disp1 ? `<span class="tag bad">${nd} 處置中</span>` : ''].join('');
+    let res = '';
+    if (D.has_next) {
+      const st = w.open_lu1 ? '<span class="tag warn">開盤漲停，空不到</span>' : w.disp1 ? '<span class="tag bad">處置中</span>' : '';
+      res = `<td class="${cls(w.gap1)}">${spct(w.gap1)}</td><td class="${cls(w.oc1)}">${spct(w.oc1)}</td><td class="${cls(w.net)}">${w.net != null ? spct(w.net, 2) : st || '—'}</td>`;
+    }
+    return `<tr class="${w.main ? '' : 'minor'}"><td class="l">${codeCell(w.code)}</td><td class="l">${esc(w.name)}</td><td>${price(w.close)}</td><td>${pct(w.dt_ratio)}</td><td>${e8(w.dt_amt)}</td><td>${pct(w.lock, 0)}</td><td class="l">${tags || '<span class="muted">—</span>'}</td>${res}</tr>`;
+  });
+  $('wtbl').innerHTML = head + (rows.length ? rows.join('') : `<tr><td class="l muted" colspan="10">這一天沒有隔日沖買超占成交 3% 以上的漲停股</td></tr>`);
+  if (D.has_next && D.watch.some(w => w.main && w.net != null)) {
+    const xs = D.watch.filter(w => w.main && w.net != null);
+    const avg = xs.reduce((s, w) => s + w.net, 0) / xs.length;
+    $('wtbl').innerHTML += `<tr><td class="l" colspan="9">${th} 以上可做的 ${xs.length} 檔平均</td><td class="${cls(avg)}"><b>${spct(avg, 2)}</b></td></tr>`;
+  }
+}
+
+let curveChart;
+function renderDaytradeBacktest(){
+  const T = DATA.daytrade;
+  if (!T) return;
+  $('dtb').innerHTML = `<tr><th class="l">隔日沖買超占成交</th><th>可做筆數</th><th>未扣成本</th><th>扣成本</th><th>中位數</th><th>勝率</th><th>最差 5%</th><th>最差一筆</th><th>開盤漲停</th><th>處置中</th></tr>` +
+    T.buckets.map(b => `<tr><td class="l">${b.label}</td><td>${b.n}</td><td class="${cls(b.gross)}">${spct(b.gross, 2)}</td><td class="${cls(b.net)}"><b>${spct(b.net, 2)}</b></td><td class="${cls(b.med)}">${spct(b.med, 2)}</td>
+      <td>${pct(b.win, 0)}</td><td class="${cls(b.p5)}">${spct(b.p5)}</td><td class="${cls(b.worst)}">${spct(b.worst)}</td><td class="muted">${b.n_lu}</td><td class="muted">${b.n_disp}</td></tr>`).join('') +
+    `<tr><td class="l muted" colspan="10">各組比較沒有套用「隔日沖買超至少 ${T.min_amt/1e4} 萬」的門檻，所以 ${pct(T.threshold, 0)} 以上的筆數比上面多。開盤漲停、處置中的筆數不算在可做筆數裡。</td></tr>`;
+  $('dtm').innerHTML = `<tr><th class="l">月份（${pct(T.threshold, 0)} 以上）</th><th>筆數</th><th>扣成本平均</th><th>勝率</th></tr>` +
+    T.monthly.map(m => `<tr><td class="l">${m.month}</td><td>${m.n}</td><td class="${cls(m.net)}">${spct(m.net, 2)}</td><td>${pct(m.win, 0)}</td></tr>`).join('');
+  const C = T.main.curve;
+  if (!window.echarts || !C.length) { $('curve').innerHTML = '<p class="note">圖表元件載入失敗（需要網路連線）</p>'; return; }
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  curveChart = curveChart || echarts.init($('curve'));
+  curveChart.setOption({
+    animation:false, grid:{left:44, right:12, top:10, bottom:24},
+    tooltip:{trigger:'axis', backgroundColor:css('--tip'), borderColor:css('--line'), textStyle:{color:css('--text'), fontSize:12},
+      formatter: p => `${C[p[0].dataIndex].date}<br>累積 ${spct(C[p[0].dataIndex].v, 1)}`},
+    xAxis:{type:'category', data:C.map(c => c.date), axisLabel:{color:css('--muted'), formatter:md}, axisLine:{lineStyle:{color:css('--line')}}, axisTick:{show:false}},
+    yAxis:{type:'value', axisLabel:{color:css('--muted'), formatter: v => (v*100).toFixed(0) + '%'}, splitLine:{lineStyle:{color:css('--grid')}}},
+    series:[{type:'line', data:C.map(c => c.v), showSymbol:false, lineStyle:{width:2, color:'#3987e5'}, itemStyle:{color:'#3987e5'},
+      areaStyle:{color:'rgba(57,135,229,.12)'}}]
+  });
+  document.querySelector('#dtpanel details').addEventListener('toggle', () => curveChart && curveChart.resize());
+}
+
+function renderBacktest(){
+  renderDaytradeBacktest();
+  const B = DATA.backtest;
+  $('btsub').textContent = B.n ? `${md(B.from)} ~ ${md(B.to)}，${B.days} 天、${B.n} 檔漲停股，每天只用當天以前的資料訓練` : '資料還不夠，至少要累積 200 筆漲停樣本';
+  if (!B.n) return;
+  const card = (v, l, extra='') => `<div class="stat"><div class="v">${v}</div><div class="l">${l}</div>${extra}</div>`;
+  const g = B.green, d = B.down;
+  const ends = x => x.calib.length ? `<div class="sub">預測最高的 1/5 實際 ${pct(x.calib[x.calib.length-1].actual,0)}，最低的 1/5 實際 ${pct(x.calib[0].actual,0)}</div>` : '';
+  const verdict = x => x.auc >= 0.6 && x.brier < x.brier_base ? '<span class="up">有參考價值</span>' : x.auc >= 0.55 && x.brier < x.brier_base ? '<span class="warn">很弱，只能當參考</span>' : '<span class="down">跟猜差不多</span>';
+  $('btgrid').innerHTML =
+    card(pct(g.base,0), '漲停隔天收綠K的平均比例') +
+    card(`${g.auc?.toFixed(2) ?? '—'} <span style="font-size:14px">${verdict(g)}</span>`, '綠K 模型 AUC', `<div class="sub">Brier ${g.brier?.toFixed(4)} vs 只用平均 ${g.brier_base?.toFixed(4)}</div>${ends(g)}`) +
+    card(pct(d.base,0), '漲停隔天收盤下跌的平均比例') +
+    card(`${d.auc?.toFixed(2) ?? '—'} <span style="font-size:14px">${verdict(d)}</span>`, '收跌 模型 AUC', `<div class="sub">Brier ${d.brier?.toFixed(4)} vs 只用平均 ${d.brier_base?.toFixed(4)}</div>${ends(d)}`);
+  $('bucket').innerHTML = `<tr><th class="l">隔日沖買超占當天成交</th><th>樣本</th><th>隔天綠K</th><th>隔天紅K</th><th>隔天收跌</th><th>平均開盤</th><th>平均收盤</th></tr>` +
+    DATA.buckets.map(b => b.n ? `<tr><td class="l">${b.label}</td><td>${b.n}</td><td>${pct(b.green,0)}</td><td>${pct(b.red,0)}</td><td>${pct(b.down,0)}</td><td class="${cls(b.gap1)}">${spct(b.gap1,2)}</td><td class="${cls(b.ret1)}">${spct(b.ret1,2)}</td></tr>` : `<tr><td class="l">${b.label}</td><td>0</td><td colspan="5" class="muted l">—</td></tr>`).join('');
+  $('calib').innerHTML = `<tr><th class="l">模型預測綠K機率（分 5 組）</th><th>平均預測</th><th>實際綠K</th><th>樣本</th></tr>` +
+    g.calib.map((c,i) => `<tr><td class="l">第 ${i+1} 組</td><td>${pct(c.p,0)}</td><td>${pct(c.actual,0)}</td><td>${c.n}</td></tr>`).join('');
+  const cg = DATA.coefs.green || [], cd = DATA.coefs.down || [];
+  $('coef').innerHTML = `<tr><th class="l">因子（標準化後的係數，正 = 機率變高）</th><th>綠K</th><th>收跌</th></tr>` +
+    cg.map((c,i) => `<tr><td class="l">${c.feature}</td><td class="${c.coef>0?'down':'up'}">${c.coef?.toFixed(2)}</td><td class="${cd[i]?.coef>0?'down':'up'}">${cd[i]?.coef?.toFixed(2)}</td></tr>`).join('');
+}
+init();
+</script>
+</body>
+</html>

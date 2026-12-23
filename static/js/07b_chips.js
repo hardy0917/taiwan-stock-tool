@@ -174,7 +174,7 @@
 
     const disclaimer = document.createElement("p");
     disclaimer.className = "disclaimer";
-    disclaimer.textContent = "三大法人買賣超（外資／投信／自營商）是市場上最主流的籌碼指標，但不是「主力」的全部——證交所沒有提供公開的券商分點進出資料，這部分不在本工具涵蓋範圍內。背離判斷是對已發生資料的客觀統計比對，不是預測，也不構成投資建議。";
+    disclaimer.textContent = "三大法人買賣超（外資／投信／自營商）是市場上最主流的籌碼指標，但不是「主力」的全部——券商分點進出請看走勢圖上的「🏦 分點籌碼」（每天前 15 大買賣超分點）。背離判斷是對已發生資料的客觀統計比對，不是預測，也不構成投資建議。";
     wrap.appendChild(disclaimer);
 
     return wrap;

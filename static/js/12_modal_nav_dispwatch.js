@@ -70,6 +70,18 @@
     if (contentEl) contentEl.style.display = "none";
     modalBody.innerHTML = "";
 
+    // 關掉的這一層先放回頁面原位，再決定要不要退回上一層。以前只有最後一層才放回去，
+    // 疊在上面的區塊（例如從產業成分股點進走勢圖）會留在頁面外，之後 $("#chartCard")
+    // 找不到，走勢圖就打不開，要重新整理才會好。同一個區塊還疊在下面時先不放，等最後一次關閉。
+    if (contentEl && modalHomes.has(contentEl) && !modalStack.some((m) => m.contentEl === contentEl)) {
+      const home = modalHomes.get(contentEl);
+      if (home.parent) {
+        const next = home.next && home.next.parentNode === home.parent ? home.next : null;
+        home.parent.insertBefore(contentEl, next);
+      }
+      modalHomes.delete(contentEl);
+    }
+
     if (modalStack.length) {
       // 底下還疊著上一層彈窗，退回去顯示上一層，不整個關掉
       const prev = modalStack.pop();
@@ -81,14 +93,6 @@
 
     modalOverlay.classList.remove("open");
     document.body.style.overflow = "";
-    if (contentEl && modalHomes.has(contentEl)) {
-      const home = modalHomes.get(contentEl);
-      if (home.parent) {
-        if (home.next) home.parent.insertBefore(contentEl, home.next);
-        else home.parent.appendChild(contentEl);
-      }
-      modalHomes.delete(contentEl);
-    }
   }
 
   $("#modalCloseBtn").addEventListener("click", closeModal);

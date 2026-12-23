@@ -37,6 +37,7 @@ from fundamentals import fetch_fundamentals
 from screeners import run_screener, run_short_screener, run_reversal_short_screener, run_institutional_screener
 from chips import fetch_stock_institutional_and_margin_history, fetch_margin_detail, analyze_chip_divergence
 import scheduler
+from radar import web as radar_web
 
 MAX_BACKTEST_SCAN_CODES = 150  # 使用者輸入、沒有上限的話是最容易被濫用來打爆上游的端點
 
@@ -89,6 +90,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _send_html(self, html):
+        body = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def _send_bundled_js(self):
         """前端原始碼拆成 static/js/ 底下多個依編號排序的檔案（方便維護／導覽），
         但瀏覽器仍然只拿到一支合併後的 app.js——這些檔案原本就是同一個大 IIFE
@@ -112,6 +123,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if parsed.path == "/app.js":
                 self._send_bundled_js()
+                return
+            if parsed.path == "/radar" or parsed.path.startswith("/radar/"):
+                radar_web.handle(self, parsed.path, parsed.query)
                 return
 
             if parsed.path == "/api/quote":

@@ -30,6 +30,7 @@
     attentionSet: null,    // Set(code)，惰性載入
     viewMode: "daily",     // "daily" | "intraday"
     showBollinger: false,
+    showFib: false,
     selectedIsIndex: false,
     selectedIndexKey: null,
   };

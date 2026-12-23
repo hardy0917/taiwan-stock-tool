@@ -27,6 +27,7 @@
     --ma5:            #2a78d6;
     --ma20:           #4a3aa7;
     --ma60:           #eb6834;
+    --fib:            #9a6700;
     --up:             #d03b3b;
     --down:           #0ca30c;
     --chip-bg:        #f0efec;
@@ -44,6 +45,7 @@
     --ma5:            #3987e5;
     --ma20:           #9085e9;
     --ma60:           #d95926;
+    --fib:            #d9a441;
     --up:             #e66767;
     --down:           #1baf7a;
     --chip-bg:        #26261f;
@@ -62,6 +64,7 @@
       --ma5:            #3987e5;
       --ma20:           #9085e9;
       --ma60:           #d95926;
+      --fib:            #d9a441;
       --up:             #e66767;
       --down:           #1baf7a;
       --chip-bg:        #26261f;
@@ -523,6 +526,20 @@
   }
   #modalOverlay .modal-close:hover { color: var(--text-primary); background: var(--chip-bg); }
   #modalOverlay .modal-body { padding: 16px 18px; overflow: auto; }
+  /* 籌碼雷達：整頁放在 iframe 裡，表格比較寬，彈窗跟著放大 */
+  #modalOverlay .modal-box:has(.radar-frame) { max-width: min(1320px, 96vw); height: 92vh; max-height: 92vh; }
+  #modalOverlay .modal-body:has(.radar-frame) { padding: 0; flex: 1; overflow: hidden; }
+  .radar-frame, .radar-frame iframe { width: 100%; height: 100%; }
+  .radar-frame iframe { border: 0; display: block; }
+  body.radar-off .radar-nav { display: none; }
+  /* 量化評估 */
+  .quant-modal .quant-meter { display: inline-block; vertical-align: middle; width: 90px; height: 8px; border-radius: 4px; background: var(--chip-bg); overflow: hidden; margin-right: 4px; }
+  .quant-modal .quant-meter > i { display: block; height: 100%; border-radius: 4px; background: var(--series-1); }
+  .quant-modal .quant-sub { font-size: 11px; color: var(--text-muted); }
+  .quant-modal td:first-child { min-width: 110px; }
+  .quant-modal th, .quant-modal td:nth-child(3) { white-space: nowrap; }
+  .quant-modal .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .quant-modal thead th { cursor: default; text-transform: none; }
 </style>
 </head>
 <body>
@@ -563,6 +580,11 @@
   <button type="button" id="navMarketBtn">市場總覽</button>
   <button type="button" id="navDispWatchBtn">處置股回檔觀察</button>
   <span class="quick-nav-sep"></span>
+  <button type="button" class="radar-nav" data-radar="index.html">🏦 隔日沖分點</button>
+  <button type="button" class="radar-nav" data-radar="bottom.html">抄底雷達</button>
+  <button type="button" class="radar-nav" data-radar="pairs.html">多空配對</button>
+  <button type="button" class="radar-nav" data-radar="sectors.html">族群強度</button>
+  <span class="quick-nav-sep radar-nav"></span>
   <button type="button" id="navNewsBtn">📰 重要新聞</button>
 </nav>
 
@@ -641,12 +663,18 @@
       <input type="checkbox" id="bollingerToggle">
       布林通道（20,2）
     </label>
+    <label class="chart-tools-check" title="用目前選的區間的最高點和最低點，標出 23.6%～78.6% 的回檔（或反彈）價位">
+      <input type="checkbox" id="fibToggle">
+      費波納契線
+    </label>
     <span class="chart-tools-sep"></span>
     <button id="intradayPatternBtn" class="ghost" type="button">📊 日內模式分析</button>
     <button id="patternAnalysisBtn" class="ghost" type="button">🕯️ K棒型態分析</button>
     <button id="backtestBtn" class="ghost" type="button">📈 策略回測</button>
     <button id="fundamentalsBtn" class="ghost" type="button">💰 基本面分析</button>
     <button id="chipsBtn" class="ghost" type="button">🧮 籌碼分析</button>
+    <button id="quantBtn" class="ghost radar-nav" type="button">🧪 量化評估</button>
+    <button id="branchChipsBtn" class="ghost radar-nav" type="button">🏦 分點籌碼</button>
   </div>
   <div id="chartWrap">
     <div id="chart"></div>
@@ -830,7 +858,7 @@
     大戶人數是否增加，各符合一項 +1 分（滿分7）；若不是靠「處置回檔低接」入選卻意外中處置，倒扣3分，注意股倒扣1分；
     「出貨風險」倒扣2分，「籌碼營收背離」倒扣2分，結果依評分高到低、再依布林位階低到高排序。
     <strong>進場參考價</strong>是布林通道下軌本身（拉回低接的技術面觀察位）。<strong>籌碼傾向</strong>是用近5／20日「上漲日成交量－下跌日成交量」
-    推算的近似代理指標，不是真正的券商分點主力進出（那需要付費資料）。<strong>大戶人數</strong>來自集保股權分散表（>1,000張），每週五更新，
+    推算的近似代理指標，不是真正的券商分點主力進出（要看分點，請用走勢圖上的「🏦 分點籌碼」）。<strong>大戶人數</strong>來自集保股權分散表（>1,000張），每週五更新，
     需要累積兩週資料才看得到增減；<strong>大戶人數低於5人時不列入評分</strong>（樣本太小，變化%沒有統計意義，表格會標「樣本少」）。
     <strong>籌碼營收背離</strong>：近20日籌碼明顯偏多但營收年增卻明顯衰退，代表買盤可能是題材面而非基本面撐起來的，視為警訊不加分。
     以上全部是用已知公開資料計算的客觀統計，<strong>不是預測明天走勢，也不是投資建議</strong>，請自行判斷風險。
@@ -1109,7 +1137,7 @@
 </section>
 
 <footer>
-  資料來源：台灣證券交易所（TWSE OpenAPI / MIS 即時揭示）、集中保管結算所（集保股權分散表）。即時報價依證交所延遲規則提供，僅供參考，非投資建議。<br>
+  資料來源：台灣證券交易所（TWSE OpenAPI / MIS 即時揭示）、集中保管結算所（集保股權分散表）；籌碼雷達另外使用櫃買中心每日行情，以及券商網站「主力進出」頁的前 15 大買賣超分點。即時報價依證交所延遲規則提供，僅供參考，非投資建議。<br>
   選股結果為程式依公開資料計算之估算指標（月線＝20日均線，乖離／趨勢／營收／EPS／籌碼／大戶人數皆取自公開資訊），非投資建議，請自行判斷風險；處置股／注意股標記僅反映查詢當下證交所公告。
 </footer>
 
