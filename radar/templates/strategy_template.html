@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>策略選股</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:2px 0}
+.sub{color:var(--muted);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:14px 0;overflow:hidden}
+.hd{padding:11px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px 12px;align-items:baseline;flex-wrap:wrap}
+.hd b{font-size:16px}
+.body{padding:12px 14px}
+.lead{font-size:15px;line-height:1.75}
+.badge{font-size:12px;border-radius:4px;padding:2px 8px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.badge.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.note{border:1px solid var(--line);border-radius:6px;background:var(--panel2);padding:9px 12px;margin:10px 0;color:var(--ink2)}
+.note b{color:var(--text)}
+.rules{display:grid;grid-template-columns:1fr 1fr;gap:4px 28px;margin:4px 0 2px}
+.rules h3{font-size:13px;color:var(--muted);font-weight:500;margin:0 0 2px}
+.rules ul{margin:0;padding-left:18px}
+.tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tbl th{color:var(--muted);font-weight:500;font-size:12.5px;text-align:right;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .l{text-align:left}
+.risk{margin:4px 0;padding-left:20px;color:var(--ink2)} .risk li{margin:3px 0} .risk b{color:var(--text)}
+.scroll{overflow-x:auto}
+h2{font-size:14px;margin:16px 0 4px}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .warn{color:var(--warn)}
+button.stock{background:none;border:0;padding:0;font:inherit;color:var(--link);cursor:pointer;text-align:left}
+button.stock:hover{text-decoration:underline}
+button.mini{background:var(--panel2);border:1px solid var(--line);color:var(--ink2);border-radius:5px;padding:2px 9px;font:inherit;font-size:12.5px;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+details>summary{cursor:pointer;color:var(--link);padding:6px 0}
+.miss{color:var(--muted)}
+.news{white-space:normal!important;text-align:left!important}
+.news a{display:block;color:var(--link);text-decoration:none;padding:2px 0} .news a:hover{text-decoration:underline}
+@media (max-width:640px){.wrap{padding:10px}.rules{grid-template-columns:1fr}.tbl th,.tbl td{padding:6px 7px}}
+</style>
+<link rel="stylesheet" href="/radar/static/theme.css">
+<script src="/radar/static/theme.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>策略選股</h1>
+  <div class="sub" id="meta"></div>
+  <div id="app"></div>
+  <p class="sub">勝率是過去的統計，不保證以後一樣，不構成投資建議。所有報酬都扣掉來回 0.6%（手續費＋證交稅），沒算券商折扣；進場用隔天開盤價，實際成交會有落差。
+  資料來自證交所和櫃買中心的每日行情、三大法人買賣超、處置股公告。新聞標題只給你參考，沒有放進規則：免費來源沒有歷史新聞，無法回測。</p>
+</div>
+<script>
+const D = /*__DATA__*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pct = (x, n=1) => x == null ? '—' : (x * 100).toFixed(n) + '%';
+const sp = (x, n=1) => x == null ? '—' : `<span class="${x > 0 ? 'up' : x < 0 ? 'down' : ''}">${x > 0 ? '+' : ''}${(x * 100).toFixed(n)}%</span>`;
+const price = x => x == null ? '—' : x.toLocaleString('zh-TW', {maximumFractionDigits: 2});
+const md = d => d ? (+d.slice(5, 7)) + '/' + (+d.slice(8, 10)) : '—';
+const ym = d => d ? d.slice(0, 4) + '/' + d.slice(5, 7) : '—';
+const stock = r => `<button type="button" class="stock" data-code="${esc(r.code)}" data-name="${esc(r.name)}">${esc(r.name)} <span class="muted">${esc(r.code)}</span></button>`;
+const table = (head, rows) => `<div class="scroll"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+const above = D.taiex.close != null && D.taiex.ma20 != null && D.taiex.close > D.taiex.ma20;
+
+const TEXT = {
+  trust: {
+    why: '投信持續買進的強勢股，在大盤沒有轉弱的時候跌回月線以下，等它彈回去。',
+    buy: ['投信近 20 天買超占成交量的比例，排在全市場前 20%', '收盤價離近一年最高點不到 10%', '收盤價跌破月線（20 日均線）', '加權指數站在月線上',
+          `下面 5 項至少符合 ${D.min_score} 項：${D.bonus.map(b => b[1]).join('、')}`],
+    sell: ['賺 5% 就賣', '賠 10% 停損', '都沒碰到，第 20 個交易日收盤賣'],
+  },
+  disposal: {
+    why: '股票因為漲太快被公告處置，處置開始前收盤還在布林通道上軌之上。統計上這種股票處置期間常常繼續漲。',
+    buy: ['隔天開始處置（處置公告當天收盤後才知道）', '收盤價在布林通道上軌（20 日、2 倍標準差）之上'],
+    sell: ['賺 10% 就賣', '沒有停損', '沒碰到，第 40 個交易日收盤賣'],
+  },
+};
+
+function perf(r){
+  const row = (label, x) => !x || x.win == null ? '' : `<tr><td class="l">${label}<br><span class="muted">${ym(x.range[0])}～${ym(x.range[1])}</span></td><td>${x.n}</td><td><b>${pct(x.win)}</b></td><td class="muted">${pct(x.sim_win)}</td>
+    <td><b>${sp(x.avg, 2)}</b></td><td class="muted">${sp(x.sim_avg, 2)}</td><td>${sp(x.avg_win)}</td><td>${sp(x.avg_loss)}</td><td>${sp(x.worst)}</td><td>${x.held.toFixed(0)} 天</td></tr>`;
+  return table('<th class="l">期間</th><th>筆數</th><th>勝率</th><th>類似股勝率</th><th>平均每筆</th><th>類似股平均</th><th>賺的平均</th><th>賠的平均</th><th>最慘一筆</th><th>平均抱</th>',
+    row('驗收期（規則定案後才看）', r.holdout) + row('研究期（用來找規則）', r.research))
+    + '<p class="sub">類似股：同一天裡，近 20 天漲幅和波動最接近的 5 檔，用一樣的方法賣。</p>';
+}
+
+function risk(S){
+  const h = S.holdout, n = S.new_rule, even = -h.avg_loss / (h.avg_win - h.avg_loss), bad = S.years.filter(y => y.avg < 0 && y.label < '2025');
+  return `<h2>買之前要知道</h2><ul class="risk">
+    <li><b>沒有停損，賠的時候賠很多。</b>驗收期賺的平均賺 ${pct(h.avg_win, 0)}、賠的平均賠 ${pct(-h.avg_loss, 0)}，每 100 筆有 ${(h.big_loss * 100).toFixed(0)} 筆賠超過 20%。勝率要超過 ${pct(even, 0)} 才不賠錢，所以每筆金額要小、要分散。</li>
+    ${bad.map(y => `<li><b>行情不好時會賠。</b>${esc(y.label)} 年 ${y.n} 筆，勝率 ${pct(y.win, 0)}，平均每筆 ${sp(y.avg)}。</li>`).join('')}
+    ${n && n.win != null ? `<li><b>處置規則在 ${esc(n.since.replaceAll('-', '/'))} 改過。</b>處置期間多從 10 個交易日縮短成 5 個，撮合從 5～20 分鐘一次改成多為 2 分鐘一次。新制到現在 ${n.n} 筆，勝率 ${pct(n.win, 0)}、平均 ${sp(n.avg)}，筆數還太少。</li>` : ''}
+    <li><b>可能要先付全額。</b>第二次以上的處置，每筆委託都要先收足款項。</li>
+    <li><b>跟「放空篩選」方向相反。</b>兩邊挑的幾乎是同一批股票，回測結果是放空會賠。</li></ul>`;
+}
+
+function detail(key, r){
+  const cell = x => !x || x.win == null ? `<td>${x ? x.n : 0}</td><td class="muted">太少</td><td>—</td>` : `<td>${x.n}</td><td>${pct(x.win)}</td><td>${sp(x.avg, 2)}</td>`;
+  const two = '<th>驗收期筆數</th><th>勝率</th><th>平均</th><th>研究期筆數</th><th>勝率</th><th>平均</th>';
+  let h = `<h2>每半年的成績</h2>` + table('<th class="l">期間</th><th>筆數</th><th>勝率</th><th>隨便買的勝率</th><th>平均每筆</th><th>隨便買平均</th>',
+    r.halves.map(x => x.win == null ? `<tr><td class="l">${x.label}年</td><td>${x.n}</td><td class="muted" colspan="4">筆數太少</td></tr>` : `<tr><td class="l">${x.label}年</td><td>${x.n}</td><td>${pct(x.win)}</td><td class="muted">${pct(x.base_win)}</td><td>${sp(x.avg, 2)}</td><td class="muted">${sp(x.base_avg, 2)}</td></tr>`).join(''));
+  if (r.tiers) h += `<h2>符合幾項加分</h2>` + table('<th class="l">符合項數</th>' + two,
+    r.tiers.map(x => `<tr><td class="l">${x.score} 項${x.score >= D.min_score ? '（採用）' : ''}</td>${cell(x.holdout)}${cell(x.research)}</tr>`).join('') + (r.market_off ? `<tr><td class="l">${D.min_score} 項以上，但大盤在月線下</td>${cell(r.market_off.holdout)}${cell(r.market_off.research)}</tr>` : ''));
+  h += `<h2>換出場方式</h2>` + table('<th class="l">出場方式</th>' + two, r.variants.map(x => `<tr><td class="l">${esc(x.label)}</td>${cell(x.holdout)}${cell(x.research)}</tr>`).join(''));
+  const one = x => x && x.one_win != null ? `勝率 ${pct(x.one_win)}、平均 ${sp(x.one_avg, 2)}（${x.one_n} 筆）` : '—';
+  h += `<p class="sub">同一檔連續好幾天出訊號、只算第一次進場的話：驗收期 ${one(r.holdout)}；研究期 ${one(r.research)}。</p>`;
+  return `<details><summary>看回測細節</summary>${h}</details>`;
+}
+
+function pickTable(key, rows){
+  const rule = D.rules[key];
+  if (key === 'disposal') return table('<th class="l">股票</th><th>收盤</th><th>今天</th><th>近 20 天</th><th>停利價</th><th>日均成交額</th><th class="l">新聞</th>',
+    rows.map(r => `<tr><td class="l">${stock(r)}</td><td>${price(r.close)}</td><td>${sp(r.chg)}</td><td>${sp(r.r20)}</td><td>約 ${price(r.close * (1 + rule.tp))}</td><td>${(r.amt / 1e8).toFixed(1)} 億</td><td class="l"><button type="button" class="mini" data-news="${esc(r.code)}">看標題</button></td></tr>`).join(''));
+  return table('<th class="l">股票</th><th>收盤</th><th>今天</th><th>投信買超排名</th><th>離一年高點</th><th>離月線</th><th class="l">加分項</th><th>停利／停損價</th><th class="l">新聞</th>',
+    rows.map(r => `<tr><td class="l">${stock(r)}</td><td>${price(r.close)}</td><td>${sp(r.chg)}</td><td>前 ${Math.max(1, Math.ceil((1 - r.trank) * 100))}%</td><td>${sp(r.high)}</td><td>${sp(r.ma20)}</td>
+      <td class="l">${r.score}／5${r.score < 5 ? ` <span class="miss">缺：${D.bonus.filter(b => !r.bonus[b[0]]).map(b => esc(b[1])).join('、')}</span>` : ''}</td>
+      <td>約 ${price(r.close * (1 + rule.tp))}／${price(r.close * (1 - rule.sl))}</td><td class="l"><button type="button" class="mini" data-news="${esc(r.code)}">看標題</button></td></tr>`).join(''));
+}
+
+function track(key){
+  const rows = D.track[key];
+  if (!rows.length) return `<h2>最近的訊號</h2><p class="sub">最近 ${D.track_days} 個交易日沒有出過訊號。</p>`;
+  const done = rows.filter(r => r.exit_date), open = rows.filter(r => r.why === '持有中'), all = done.concat(open);
+  const avg = a => a.length ? a.reduce((s, r) => s + r.ret, 0) / a.length : null, wins = a => a.filter(r => r.ret > 0).length;
+  const body = rows.map(r => `<tr><td>${md(r.date)}</td><td class="l">${stock(r)}</td><td>${price(r.entry)}</td><td class="l">${esc(r.why)}${r.exit_date ? ' ' + md(r.exit_date) : ''}</td><td>${r.days || '—'}</td><td>${sp(r.ret)}</td></tr>`).join('');
+  return `<h2>最近 ${D.track_days} 個交易日的訊號</h2><p class="sub" style="margin:2px 0 4px">${all.length} 筆有買到：已出場 ${done.length} 筆（賺 ${wins(done)} 筆），持有中 ${open.length} 筆（目前賺 ${wins(open)} 筆）。合起來賺錢的占 ${all.length ? pct(wins(all) / all.length, 0) : '—'}、平均 ${sp(avg(all))}，持有中的用最後收盤價算。${D.rules[key].sl == null ? '這個策略沒有停損，賠的會一直留在持有中，不要只看已出場的。' : ''}</p>
+    <details${rows.length <= 12 ? ' open' : ''}><summary>看每一筆</summary>${table('<th>訊號日</th><th class="l">股票</th><th>進場價</th><th class="l">結果</th><th>天數</th><th>報酬</th>', body)}</details>`;
+}
+
+function others(){
+  if (!D.stats || !D.stats.existing) return '';
+  const cell = x => !x || x.win == null ? `<td>${x ? x.n : 0}</td><td class="muted">太少</td><td>—</td><td>—</td>` : `<td>${x.n.toLocaleString()}</td><td>${pct(x.win)}</td><td>${sp(x.avg, 2)}</td><td class="muted">${sp(x.base_avg, 2)}</td>`;
+  return `<div class="panel"><div class="hd"><b>其他篩選器用同樣標準測</b></div><div class="body">
+    <div class="lead">選單裡原本的篩選器適合拿來縮小範圍，不適合直接當買賣訊號。</div>`
+    + table('<th class="l">篩選器</th><th>驗收期筆數</th><th>勝率</th><th>平均</th><th>隨便做</th><th>研究期筆數</th><th>勝率</th><th>平均</th><th>隨便做</th>',
+      D.stats.existing.map(x => `<tr><td class="l">${esc(x.label)}</td>${cell(x.holdout)}${cell(x.research)}</tr>`).join(''))
+    + `<p class="sub">做多的用「賺 5%／賠 10%／20 天」出場；放空的固定抱 10 天，沒算借券費，也沒考慮能不能借到券。只測得到有歷史資料的條件，營收、本益比沒有放進來。</p></div></div>`;
+}
+
+function panel(key){
+  const rule = D.rules[key], T = TEXT[key], rows = D.picks[key], S = D.stats && D.stats.rules[key], V = D.verdict[key];
+  const paused = key === 'trust' && !above, failed = V && V.level === 'fail';
+  const status = failed ? '驗收沒過，只供觀察' : rows.length ? `今天 ${rows.length} 檔` : '今天沒有符合的股票';
+  let h = `<div class="panel"><div class="hd"><b>${esc(rule.name)}</b><span class="badge ${rows.length && !failed ? 'on' : ''}">${status}</span></div><div class="body">
+    <div class="lead">${T.why}</div>`;
+  if (V) h += `<div class="note"><b>${esc(V.text)}</b></div>`;
+  if (S) h += perf(S);
+  if (key === 'disposal' && S && S.holdout.avg_loss != null && S.years) h += risk(S);
+  if (rows.length) h += `<h2>${md(D.date)} 收盤符合${failed ? '的股票（觀察用）' : '，隔天開盤進場'}</h2>` + pickTable(key, rows);
+  if (key === 'trust' && D.picks.ready.length) h += `<h2>${paused ? '等大盤站回月線' : '觀察'}：個股條件都符合，只差大盤</h2>
+    <p class="sub" style="margin:2px 0 4px">現在還不算訊號${S && S.market_off && S.market_off.research.win != null ? `：研究期大盤在月線下照樣買，勝率 ${pct(S.market_off.research.win, 0)}、平均 ${sp(S.market_off.research.avg)}` : ''}。</p>` + pickTable(key, D.picks.ready);
+  h += `<details><summary>看買賣規則</summary><div class="rules"><div><h3>買進：收盤後全部符合，隔天開盤買</h3><ul>${T.buy.map(x => `<li>${x}</li>`).join('')}</ul></div><div><h3>賣出：先碰到哪個就照哪個</h3><ul>${T.sell.map(x => `<li>${x}</li>`).join('')}</ul></div></div>
+    <p class="sub">只看 20 日均成交額 3,000 萬以上、股價 10 元以上的上市櫃普通股。隔天開盤就漲停時買不到，不算。</p></details>`;
+  if (S) h += detail(key, S);
+  return h + track(key) + '</div></div>';
+}
+
+$('meta').innerHTML = `資料到 ${D.date}${D.inst_date && D.inst_date < D.date ? `，<span class="warn">三大法人只到 ${D.inst_date}，還沒公布今天的</span>` : ''}。加權指數 ${price(D.taiex.close)}，在月線（${price(D.taiex.ma20 == null ? null : Math.round(D.taiex.ma20))}）${above ? '之上' : '之下'}。`;
+$('app').innerHTML = (D.stats ? '' : '<div class="note">還沒有回測成績檔（radar/strategy_stats.json）。</div>') + Object.keys(D.rules).sort((a, b) => (D.verdict[b]?.level === 'pass') - (D.verdict[a]?.level === 'pass')).map(panel).join('') + others();
+
+document.addEventListener('click', async e => {
+  const s = e.target.closest('[data-code]'), n = e.target.closest('[data-news]');
+  if (s) {
+    if (window.parent !== window) parent.postMessage({type: 'open-stock', code: s.dataset.code, name: s.dataset.name}, location.origin);
+    else location.href = '/';
+  }
+  if (!n) return;
+  const tr = n.closest('tr');
+  if (tr.nextElementSibling && tr.nextElementSibling.dataset.for === n.dataset.news) { tr.nextElementSibling.remove(); return; }
+  const row = document.createElement('tr'), td = document.createElement('td');
+  row.dataset.for = n.dataset.news; td.className = 'news'; td.colSpan = tr.children.length; td.textContent = '載入中…'; row.append(td); tr.after(row);
+  try {
+    const j = await (await fetch(`api/news?code=${n.dataset.news}`)).json();
+    td.innerHTML = !j.ok ? esc(j.error) : j.data.length ? j.data.map(x => `<a href="${/^https?:/.test(x.link) ? esc(x.link) : '#'}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join('') : '最近兩週工商時報沒有這檔的新聞。';
+  } catch { td.textContent = '新聞載入失敗，請稍後再試。'; }
+});
+</script>
+</body>
+</html>

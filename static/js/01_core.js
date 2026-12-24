@@ -150,7 +150,7 @@
     { key: "taiex", short: "加權" },
     { key: "tpex", short: "櫃買" },
     { key: "sox", short: "費半" },
-    { key: "txf", short: "台指期(夜盤)" },
+    { key: "txf", short: "台指期" },
     { key: "usdjpy", short: "美元/日圓" },
     { key: "usdtwd", short: "美元/台幣" },
   ];
@@ -168,7 +168,7 @@
         item.className = "idx-item";
         const nameEl = document.createElement("span");
         nameEl.className = "idx-name";
-        nameEl.textContent = short;
+        nameEl.textContent = idx.session ? `${short}(${idx.session})` : short;
         const priceEl = document.createElement("span");
         priceEl.className = "idx-price";
         priceEl.textContent = fmtNum(idx.price);
@@ -197,7 +197,7 @@
     // 加進觀察清單，不只是那一檔股票查不到報價——證交所報價 API 是整批一起查，
     // 混進一個不存在的代碼會讓「同一批」裡其他原本正常的股票也一起查不到。
     if (stockDirectory.length && !stockDirectory.some((s) => s.code === code)) {
-      renderCodeSuggestions([]);
+      codeSearch.showEmpty();
       return;
     }
     if (!state.watchlist.includes(code)) {
@@ -207,7 +207,7 @@
       refreshQuotes();
     }
     input.value = "";
-    hideCodeSuggestions();
+    codeSearch.hide();
   });
 
   // ---------- 代碼／名稱自動完成（輸入中文名稱或不完整代碼都能選）----------
@@ -228,52 +228,8 @@
     return stockDirectoryPromise;
   }
 
-  const suggestionsEl = $("#codeInputSuggestions");
-  let suggestionActiveIndex = -1;
-  let currentSuggestions = [];
-
-  function hideCodeSuggestions() {
-    suggestionsEl.classList.remove("open");
-    suggestionsEl.innerHTML = "";
-    suggestionActiveIndex = -1;
-    currentSuggestions = [];
-  }
-
-  function renderCodeSuggestions(matches) {
-    currentSuggestions = matches;
-    suggestionActiveIndex = -1;
-    suggestionsEl.innerHTML = "";
-    if (!matches.length) {
-      suggestionsEl.innerHTML = `<div class="empty-item">查無符合的代碼或名稱</div>`;
-      suggestionsEl.classList.add("open");
-      return;
-    }
-    matches.forEach((m, i) => {
-      const item = document.createElement("div");
-      item.className = "item";
-      item.dataset.index = i;
-      item.innerHTML = `<span class="code">${escapeHtml(m.code)}</span><span class="name">${escapeHtml(m.name)}</span>`;
-      item.addEventListener("mousedown", (e) => {
-        e.preventDefault(); // 避免 input 先觸發 blur 把清單關掉
-        $("#codeInput").value = m.code;
-        hideCodeSuggestions();
-      });
-      suggestionsEl.appendChild(item);
-    });
-    suggestionsEl.classList.add("open");
-  }
-
-  function updateSuggestionActive() {
-    suggestionsEl.querySelectorAll(".item").forEach((el, i) => {
-      el.classList.toggle("active", i === suggestionActiveIndex);
-    });
-  }
-
-  $("#codeInput").addEventListener("input", async (e) => {
-    const q = e.target.value.trim();
-    if (!q) { hideCodeSuggestions(); return; }
+  async function findStocks(q) {
     const dir = await ensureStockDirectory();
-    if ($("#codeInput").value.trim() !== q) return; // 輸入內容已變化，結果過期
     const ql = q.toLowerCase();
     const rank = (s) => {
       const code = s.code.toLowerCase();
@@ -284,36 +240,89 @@
       if (s.name.includes(q)) return 4;
       return 9;
     };
-    const matches = dir
+    const notStock = (s) => !/^[1-9]\d{3}$/.test(s.code); // ETF、ETN、特別股
+    return dir
       .map((s) => ({ s, r: rank(s) }))
       .filter((x) => x.r < 9)
-      .sort((a, b) => a.r - b.r || a.s.code.localeCompare(b.s.code))
+      .sort((a, b) => a.r - b.r || notStock(a.s) - notStock(b.s) || a.s.code.localeCompare(b.s.code)) // 同樣符合時一般股票排前面
       .slice(0, 8)
       .map((x) => x.s);
-    renderCodeSuggestions(matches);
-  });
+  }
 
-  $("#codeInput").addEventListener("keydown", (e) => {
-    if (!suggestionsEl.classList.contains("open") || !currentSuggestions.length) return;
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      suggestionActiveIndex = Math.min(suggestionActiveIndex + 1, currentSuggestions.length - 1);
-      updateSuggestionActive();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      suggestionActiveIndex = Math.max(suggestionActiveIndex - 1, 0);
-      updateSuggestionActive();
-    } else if (e.key === "Enter" && suggestionActiveIndex >= 0) {
-      e.preventDefault();
-      $("#codeInput").value = currentSuggestions[suggestionActiveIndex].code;
-      hideCodeSuggestions();
-    } else if (e.key === "Escape") {
-      hideCodeSuggestions();
+  // 把輸入框接上「代號／名稱」建議清單。onPick 收到選中的 {code, name}；
+  // enterPicksFirst：沒用方向鍵選也可以直接按 Enter 選第一筆（右上角搜尋框用）。
+  function attachStockSearch(input, listEl, { onPick, enterPicksFirst = false }) {
+    let matches = [];
+    let active = -1;
+
+    function hide() {
+      listEl.classList.remove("open");
+      listEl.innerHTML = "";
+      matches = [];
+      active = -1;
     }
-  });
+    function pick(stock) {
+      hide();
+      onPick(stock);
+    }
+    function render(found) {
+      matches = found;
+      active = -1;
+      listEl.innerHTML = found.length ? "" : `<div class="empty-item">查無符合的代碼或名稱</div>`;
+      for (const m of found) {
+        const item = document.createElement("div");
+        item.className = "item";
+        item.innerHTML = `<span class="code">${escapeHtml(m.code)}</span><span class="name">${escapeHtml(m.name)}</span>`;
+        item.addEventListener("mousedown", (e) => {
+          e.preventDefault(); // 避免 input 先觸發 blur 把清單關掉
+          pick(m);
+        });
+        listEl.appendChild(item);
+      }
+      listEl.classList.add("open");
+    }
+    function move(step) {
+      active = Math.max(0, Math.min(active + step, matches.length - 1));
+      listEl.querySelectorAll(".item").forEach((el, i) => el.classList.toggle("active", i === active));
+      listEl.children[active]?.scrollIntoView({ block: "nearest" });
+    }
+    async function update() {
+      const q = input.value.trim();
+      if (!q) { hide(); return; }
+      const found = await findStocks(q);
+      if (input.value.trim() === q && document.activeElement === input) render(found); // 內容已變化就是過期結果
+    }
 
-  $("#codeInput").addEventListener("blur", () => {
-    setTimeout(hideCodeSuggestions, 150); // 延遲一下，讓點擊清單項目的 mousedown 先觸發
+    input.addEventListener("input", (e) => { if (!e.isComposing) update(); });
+    input.addEventListener("compositionend", update); // 中文輸入法選完字才查，拼注音途中不查
+    input.addEventListener("keydown", async (e) => {
+      if (e.isComposing) return; // 選字時的 Enter、方向鍵是給輸入法用的
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && matches.length) {
+        e.preventDefault();
+        move(e.key === "ArrowDown" ? 1 : -1);
+      } else if (e.key === "Enter" && active >= 0) {
+        e.preventDefault();
+        pick(matches[active]);
+      } else if (e.key === "Enter" && enterPicksFirst) {
+        e.preventDefault();
+        const q = input.value.trim();
+        if (!q) return;
+        const found = await findStocks(q);
+        if (input.value.trim() !== q) return;
+        if (found.length) pick(found[0]);
+        else render([]);
+      } else if (e.key === "Escape") {
+        hide();
+      }
+    });
+    input.addEventListener("blur", () => {
+      setTimeout(hide, 150); // 延遲一下，讓點擊清單項目的 mousedown 先觸發
+    });
+    return { hide, showEmpty: () => render([]) };
+  }
+
+  const codeSearch = attachStockSearch($("#codeInput"), $("#codeInputSuggestions"), {
+    onPick: (stock) => { $("#codeInput").value = stock.code; },
   });
 
   // ---------- 深／淺色介面切換 ----------

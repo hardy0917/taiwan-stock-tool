@@ -63,6 +63,14 @@
     renderSectorFlow(sorted);
   }
 
+  // 這份資料要到隔天才會換成新的一天，所以標出實際是哪一天的收盤
+  function showSectorDate(rows) {
+    const d = rows.length ? rows[0].date : null;
+    document.querySelectorAll(".sector-date").forEach((el) => {
+      el.textContent = d ? `（${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))} 收盤）` : "";
+    });
+  }
+
   async function loadSectorFlow() {
     sectorFlowStatus.textContent = "載入中…";
     sectorFlowStatus.style.display = "block";
@@ -78,6 +86,7 @@
         sectorTreemapStatus.textContent = "查無資料";
         return;
       }
+      showSectorDate(sectorFlowRows);
       renderSectorFlowSorted();
       sectorFlowStatus.style.display = "none";
       sectorFlowTable.style.display = "table";
@@ -299,6 +308,7 @@
     try {
       const res = await fetch("/api/sector_flow");
       const data = await res.json();
+      showSectorDate(data.data || []);
       renderSectorTreemapInto(data.data || [], homeTreemapWrap, homeTreemapLegend, homeTreemapStatus);
     } catch (err) {
       if (homeTreemapStatus) { homeTreemapStatus.textContent = "載入失敗"; homeTreemapStatus.style.display = "block"; }

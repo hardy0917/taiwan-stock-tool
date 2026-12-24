@@ -46,6 +46,11 @@
   const modalBody = $("#modalBody");
   const modalHomes = new Map(); // contentEl -> 原本所在位置，回到頁面上時要放回去
   const modalStack = []; // 疊在下面、還沒關閉的上幾層 {title, contentEl}
+  // 疊在下面的內容先藏在這裡，不要整個移出頁面：走勢圖還在載入時就點開別的視窗，
+  // 載完要畫圖卻用 $("#chart") 找不到容器，退回來會是一張空白的圖
+  const modalParking = document.createElement("div");
+  modalParking.hidden = true;
+  document.body.appendChild(modalParking);
 
   function openModal(title, contentEl, onFirstOpen) {
     if (!modalHomes.has(contentEl)) {
@@ -54,6 +59,7 @@
     if (modalOverlay.classList.contains("open") && modalBody.firstElementChild
         && modalBody.firstElementChild !== contentEl) {
       modalStack.push({ title: modalTitle.textContent, contentEl: modalBody.firstElementChild });
+      modalParking.appendChild(modalBody.firstElementChild);
     }
     modalTitle.textContent = title;
     modalBody.innerHTML = "";
@@ -99,9 +105,9 @@
   modalOverlay.addEventListener("click", (e) => { if (e.target === modalOverlay) closeModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
-  // ---------- 頂部導覽列：每個按鈕都是彈窗叫出對應區塊，不用滑滾輪找 ----------
+  // ---------- 主選單的選項：彈窗叫出對應區塊，不用滑滾輪找（選單開合在 12d_main_nav.js） ----------
   function openDailyWatchlistModal() {
-    openModal("📋 明日觀察清單", $("#dailyWatchlistCard"));
+    openModal("明日觀察清單", $("#dailyWatchlistCard"));
   }
   function openWatchlistModal() {
     openModal("觀察清單", $("#watchlistCard"));
@@ -124,7 +130,7 @@
   $("#navShortScreenerBtn").addEventListener("click", openShortScreenerModal);
   $("#navInstitutionalScreenerBtn").addEventListener("click", openInstitutionalScreenerModal);
 
-  // ---------- 頂部導覽列：美元/日圓、美元/台幣快速叫出走勢圖並直接帶入匯率 ----------
+  // ---------- 主選單：美元/日圓、美元/台幣快速叫出走勢圖並直接帶入匯率 ----------
   function jumpToFxChart(key, name) {
     openChartModal();
     loadIndexChart(key, name);
@@ -136,7 +142,7 @@
   let sectorLoaded = false, marketLoaded = false;
 
   function openSectorModal() {
-    openModal("產業資金流向（今日）", $("#sectorFlowContent"), () => {
+    openModal("產業資金流向", $("#sectorFlowContent"), () => {
       if (!sectorLoaded) { sectorLoaded = true; loadSectorFlow(); }
     });
   }
@@ -263,7 +269,7 @@
 
   let newsLoaded = false;
   function openNewsModal() {
-    openModal("📰 重要新聞", $("#newsCard"), () => {
+    openModal("重要新聞", $("#newsCard"), () => {
       if (!newsLoaded) { newsLoaded = true; loadNews(); }
     });
   }

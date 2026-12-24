@@ -1,8 +1,8 @@
   // ---------- 籌碼雷達（radar/ 子套件，頁面在 /radar/ 底下，用 iframe 放進彈窗） ----------
   // 用 iframe 是因為那幾頁有自己的樣式和 ECharts 圖表，直接塞進來會跟主站的 table/button 樣式互相干擾。
   const RADAR_TITLES = {
-    "index.html": "🏦 隔日沖分點雷達", "bottom.html": "抄底雷達",
-    "pairs.html": "同族群多空配對", "sectors.html": "族群強度排行",
+    "index.html": "隔日沖分點雷達", "bottom.html": "抄底雷達",
+    "pairs.html": "同族群多空配對", "sectors.html": "族群強度排行", "strategy.html": "策略選股",
   };
 
   function radarFrame(url, title) {
@@ -19,6 +19,13 @@
     const title = RADAR_TITLES[btn.dataset.radar];
     btn.addEventListener("click", () => openModal(title, radarFrame(btn.dataset.radar, title)));
   }
+
+  // 策略選股名單點股票：頁面在 iframe 裡，請主站開走勢圖
+  window.addEventListener("message", (e) => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== "open-stock") return;
+    const { code, name } = e.data;
+    if (/^\d{4}$/.test(code)) selectStock(code, String(name || code));
+  });
 
   async function openBranchChips(code, name) {
     const title = `分點籌碼：${name}`;

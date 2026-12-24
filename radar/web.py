@@ -83,14 +83,15 @@ def _signature():
         return [con.execute("SELECT MAX(date) FROM days WHERE is_trading=1").fetchone()[0],
                 con.execute("SELECT COUNT(*) FROM zco_fetched").fetchone()[0],
                 con.execute("SELECT COUNT(*) FROM disposal").fetchone()[0],
-                con.execute("SELECT COUNT(*) FROM margin_fetched").fetchone()[0]]
+                con.execute("SELECT COUNT(*) FROM margin_fetched").fetchone()[0],
+                con.execute("SELECT MAX(date) FROM inst").fetchone()[0]]
     finally:
         con.close()
 
 
 def run_update(force=False):
     """抓新資料 → 有變才重算所有頁面。"""
-    from . import analyze, bottom, fetch_data, pairs, quant, sectors, stock
+    from . import analyze, bottom, fetch_data, pairs, quant, sectors, stock, strategy
     from .common import DATA_DIR, REPORT_DIR
     state_path = DATA_DIR / "build_state.json"
     steps = [("抓最新行情與分點資料", lambda: fetch_data.update(UPDATE_DAYS)),
@@ -99,6 +100,7 @@ def run_update(force=False):
              ("同族群配對", pairs.main),
              ("族群強度排行", sectors.main),
              ("個股量化評估", quant.main),
+             ("策略選股", strategy.main),
              ("今天觀察名單的個股頁", lambda: stock.run(auto=True))]
     _STATUS.update(total=len(steps))
     with _gen_lock:
@@ -191,11 +193,25 @@ def quant_view(code):
     from . import quant
     import scheduler  # 估值、月營收用主站排程已經抓好的
     if not quant.OUT.exists():
-        return 409, dict(ok=False, error="量化評估還沒算過：請按上方「隔日沖分點」，再按頁面上的「檢查更新」")
+        return 409, dict(ok=False, error="量化評估還沒算過：請到選單「籌碼 → 隔日沖分點」，按頁面上的「檢查更新」")
     out = quant.stock_view(code, scheduler.get("valuation", {}), scheduler.get("monthly_revenue", {}))
     if not out:
         return 404, dict(ok=False, error=f"{code} 沒有量化資料（只支援上市櫃普通股，而且最新一個交易日要有成交）")
     return 200, dict(out, ok=True)
+
+
+def stock_news(code):
+    """策略選股名單上的個股新聞標題：只當參考，不列入規則（沒有免費的歷史新聞可以回測）。"""
+    import news
+    from .common import db
+    con = db()
+    try:
+        r = con.execute("SELECT name FROM quotes WHERE code=? ORDER BY date DESC LIMIT 1", (code,)).fetchone()
+    finally:
+        con.close()
+    if not r:
+        return 404, dict(ok=False, error="找不到這檔股票")
+    return 200, dict(ok=True, name=r[0], data=news.fetch_ctee_news(limit=5, keyword=r[0], days=14))
 
 
 # ---------------------------------------------------------------- 路由
@@ -214,12 +230,14 @@ def _api(name, qs, query):
             return quant_view((qs.get("code") or [""])[0].strip())
         except Exception as e:
             return 500, dict(ok=False, error=f"計算失敗：{e}")
+    if name == "news":
+        return stock_news((qs.get("code") or [""])[0].strip())
     if name not in ("stock", "pair"):
         return 404, dict(ok=False, error="not found")
     if _STATUS["state"] == "updating":
         return 409, dict(ok=False, error="籌碼雷達資料更新中，請等更新完成再查")
     if not status()["ready"]:
-        return 409, dict(ok=False, error="籌碼雷達還沒有資料，請先按上方「隔日沖分點」準備資料")
+        return 409, dict(ok=False, error="籌碼雷達還沒有資料，請先到選單「籌碼 → 隔日沖分點」準備資料")
 
     def arg(k, d=""):
         return (qs.get(k) or [d])[0].strip()

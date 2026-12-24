@@ -96,11 +96,13 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 ### `radar/` — 籌碼雷達（子套件）
 收盤後批次分析，跟主站「即時查詢」的性質不同，所以有自己的 SQLite（`radar/data/cache.db`）和產生好的頁面（`radar/report/`）。
 - `web.py`：掛在 `/radar/` 的路由。開頭不 import 第三方套件，缺套件時顯示安裝說明；`TST_RADAR=0` 整區關閉。
-  靜態檔只送得出白名單檔名。`run_update` 依序跑下面 7 步，資料沒變就不重算
+  靜態檔只送得出白名單檔名。`run_update` 依序跑下面 8 步，資料沒變就不重算
 - `common.py`：路徑、資料表、`Throttled`（每個網站各自的最小間隔，再加上主站的全域流量閥）
 - `fetch_data.py`：增量抓行情、分點、處置股、產業別、融資
 - `analyze.py` 隔日沖分點與當沖名單、`bottom.py` 抄底、`pairs.py`／`ratio.py` 配對、`sectors.py` 族群、
   `stock.py`／`chips.py` 個股分點籌碼（注意跟主站的 `chips.py` 不同支）
+- `strategy.py`：策略選股的規則、模擬進出場、每日名單，產生 `strategy.html`；`strategy_backtest.py` 讀 `data/history.db` 算成績，
+  寫進 `strategy_stats.json`（進版控，頁面上的勝率從這裡來，每日更新不會重算）；`history.py` 回補 2022 年以來的歷史（可中斷續抓）
 - `quant.py`：全市場因子排名＋風險＋波動區間，連同驗證結果寫成 `quant.json`；估值和月營收在查詢時才從 `scheduler` 拿
 - `templates/`：各頁範本，資料以 JSON 塞進 `/*__DATA__*/null`；`static/theme.css`、`theme.js` 讓配色跟主站的深／淺色一致
 
@@ -138,9 +140,10 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 | `10_short_screener.js` | 放空篩選面板 |
 | `10b_reversal_screener.js` | 高點反轉黑K選股面板 |
 | `11_sector_flow.js` | 產業資金流向表格 + 熱力圖（treemap 演算法也在這） |
-| `12_modal_nav_dispwatch.js` | 彈窗系統核心（`openModal`/`closeModal`/`modalStack`）、導覽列、處置股回檔觀察、重要新聞 |
-| `12b_radar.js` | 籌碼雷達：導覽列按鈕、走勢圖的「分點籌碼」，用 iframe 把 `/radar/` 的頁面放進彈窗 |
+| `12_modal_nav_dispwatch.js` | 彈窗系統核心（`openModal`/`closeModal`/`modalStack`）、主選單各選項的動作、處置股回檔觀察、重要新聞 |
+| `12b_radar.js` | 籌碼雷達：選單裡的 `[data-radar]` 選項、走勢圖的「分點籌碼」，用 iframe 把 `/radar/` 的頁面放進彈窗 |
 | `12c_quant.js` | 走勢圖的「量化評估」面板 |
+| `12d_main_nav.js` | 主選單 5 個分類的開合與鍵盤操作、右上角搜尋框（建議清單共用 `01_core.js` 的 `attachStockSearch`） |
 | `13_daily_watchlist_init.js` | 明日觀察清單彙整、頁面初始化（排在最後，因為要等其他檔案的函式都定義好） |
 
 彈窗系統用 `modalHomes`（記住 DOM 節點原本位置）+ `modalStack`（支援巢狀彈窗，例如走勢圖裡開策略回測）。

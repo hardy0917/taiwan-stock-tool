@@ -373,9 +373,12 @@
     });
 
     // 容器寬度變動（例如視窗縮放）時跟著調整，lightweight-charts 不會自動感知 CSS resize
+    let drawnHidden = container.clientWidth === 0; // 畫圖時被別的彈窗蓋住：寬度是 0，月／年區間設不進去，露出來時再設一次
     const resizeObserver = new ResizeObserver((entries) => {
       const w = entries[0].contentRect.width;
-      if (w > 0) chart.applyOptions({ width: w });
+      if (w <= 0) return;
+      chart.applyOptions({ width: w });
+      if (drawnHidden) { drawnHidden = false; applyVisibleMonths(state.months); }
     });
     resizeObserver.observe(container);
     const originalRemove = chart.remove.bind(chart);
@@ -434,6 +437,7 @@
     try {
       const res = await fetch(`/api/index_history?key=${encodeURIComponent(key)}&months=${FETCH_ALL_MONTHS}`);
       const data = await res.json();
+      if (data.name) chartTitle.textContent = `${data.name} 走勢圖`; // 台指期的圖是用加權指數代替，名稱裡有註明
       const points = withMovingAverages(parseHistoryRows(data.rows || []));
 
       if (points.length) {

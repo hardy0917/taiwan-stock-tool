@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS margin(
   sht_buy INTEGER, sht_sell INTEGER, sht_repay INTEGER, sht_bal INTEGER, sht_limit INTEGER, offset INTEGER, note TEXT,
   PRIMARY KEY(date, code));
 CREATE TABLE IF NOT EXISTS margin_fetched(date TEXT PRIMARY KEY, n INTEGER);
+CREATE TABLE IF NOT EXISTS inst(
+  date TEXT, code TEXT, foreign_net INTEGER, trust_net INTEGER, dealer_net INTEGER, total_net INTEGER,
+  PRIMARY KEY(date, code));
 CREATE TABLE IF NOT EXISTS industry(
   code TEXT PRIMARY KEY, name TEXT, market TEXT, industry TEXT, updated_at REAL);
 CREATE TABLE IF NOT EXISTS disposal(

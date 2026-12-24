@@ -295,6 +295,8 @@ def ensure_zco0(con, days):
 def ensure_taiex(con, start_year=2005):
     """加權指數每日開高低收（證交所每月一頁），給「大盤抄底」的歷史比對用。"""
     have = {r[0] for r in con.execute("SELECT DISTINCT substr(date,1,7) FROM taiex")}
+    # 月中抓過一次、之後隔了一段時間才再更新，那個月後半會缺，有缺交易日的月份要重抓
+    have -= {r[0] for r in con.execute("SELECT DISTINCT substr(date,1,7) FROM days WHERE is_trading=1 AND date NOT IN (SELECT date FROM taiex)")}
     today = dt.date.today()
     months = []
     y, m = start_year, 1
@@ -363,6 +365,53 @@ def ensure_margin(con, days):
             log(f"融資融券 {k + 1}/{len(todo)}")
 
 
+def _int(x):
+    return int(num(x) or 0)
+
+
+def twse_inst(d):
+    """上市三大法人買賣超（張）：外資不含外資自營商、投信、自營商合計、三大法人合計。"""
+    j = twse.get(f"https://www.twse.com.tw/rwd/zh/fund/T86?response=json&date={d:%Y%m%d}&selectType=ALL").json()
+    if j.get("stat") != "OK":
+        return None
+    if len(j["fields"]) != 19 or "投信買賣超" not in j["fields"][10] or "三大法人" not in j["fields"][18]:
+        raise RuntimeError(f"T86 欄位變了：{j['fields']}")
+    return [(r[0].strip(), _int(r[4]) // 1000, _int(r[10]) // 1000, _int(r[11]) // 1000, _int(r[18]) // 1000)
+            for r in j["data"] if is_common_stock(r[0].strip())]
+
+
+def tpex_inst(d):
+    """上櫃三大法人買賣超（張）。"""
+    j = tpex.get(f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW"
+                   f"&date={d:%Y}%2F{d:%m}%2F{d:%d}&id=&response=json").json()
+    t = (j.get("tables") or [{}])[0]
+    if not t.get("data"):
+        return None
+    if t.get("date") != f"{d.year - 1911}/{d:%m/%d}":
+        raise RuntimeError(f"櫃買日期不符 {t.get('date')} != {d}")
+    return [(r[0].strip(), _int(r[4]) // 1000, _int(r[13]) // 1000, _int(r[22]) // 1000, _int(r[23]) // 1000)
+            for r in t["data"] if is_common_stock(r[0].strip())]
+
+
+INST_DAYS = 90  # 策略選股要看 20 天買賣超，再往回追蹤 45 天的訊號
+
+
+def ensure_inst(con, days):
+    """最近幾天的三大法人買賣超（張）。上市、上櫃都有資料才記成抓過，不然下次重抓。"""
+    have = {r[0] for r in con.execute("SELECT DISTINCT date FROM inst")}
+    todo = [x for x in days[-INST_DAYS:] if x not in have]
+    if len(todo) > 3:
+        log(f"三大法人：要抓 {len(todo)} 天（約 {len(todo) * 5 // 60 + 1} 分鐘）")
+    for ds in sorted(todo, reverse=True):
+        d = dt.date.fromisoformat(ds)
+        a, b = twse_inst(d), tpex_inst(d)
+        if not a or not b:
+            log(f"{ds} 三大法人還沒公布")
+            continue
+        con.executemany("INSERT OR REPLACE INTO inst VALUES(?,?,?,?,?,?)", [(ds,) + r for r in a + b])
+        con.commit()
+
+
 def ensure_industry(con, max_age_days=7):
     """上市、上櫃普通股的產業別（證交所 ISIN 頁），一週更新一次。"""
     last = con.execute("SELECT MAX(updated_at) FROM industry").fetchone()[0]
@@ -425,6 +474,7 @@ def update(n_days=140):
     ensure_disposal(con, days[0])
     ensure_industry(con)
     ensure_margin(con, days)
+    ensure_inst(con, days)
     s = con.execute("SELECT COUNT(*) FROM zco_fetched").fetchone()[0]
     log(f"完成。資料庫共有 {len(trading_days(con))} 個交易日、{s} 筆分點進出")
     con.close()
