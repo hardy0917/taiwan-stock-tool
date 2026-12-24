@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>族群強度排行</title>
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --text:#e6e8ec; --muted:#9aa3b2; --ink2:#c3c2b7;
+  --up:#ef4444; --down:#22c55e; --warn:#f59e0b; --chip:#232834; --accent:#3b82f6; --spark:#86b6ef;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:16px}
+a{color:#60a5fa;text-decoration:none}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:var(--muted);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:14px 0;overflow:hidden}
+.panel>.hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.panel>.hd b{font-size:15px}
+.answer{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:6px;padding:10px 14px;margin:12px 14px;color:var(--ink2);line-height:1.7}
+.answer b{color:var(--text)}
+.tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tbl th{color:var(--muted);font-weight:500;font-size:12.5px;text-align:right;padding:7px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:6px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl th.l,.tbl td.l{text-align:left}
+.tbl tr.click{cursor:pointer} .tbl tr.click:hover td{background:rgba(59,130,246,.07)} .tbl tr.sel td{background:rgba(59,130,246,.14)}
+.tbl th.sort{cursor:pointer} .tbl th.sort:hover{color:var(--text)}
+.scroll{overflow-x:auto}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .warn{color:var(--warn)}
+.bar{position:relative;height:16px;width:110px;background:var(--chip);border-radius:3px;overflow:hidden;display:inline-block;vertical-align:middle}
+.bar>i{position:absolute;left:0;top:0;bottom:0;background:rgba(57,135,229,.35);border-right:2px solid #3987e5}
+.bar>span{position:relative;font-size:12px;padding:0 6px;line-height:16px}
+.chg{font-size:12px} .chg.u{color:var(--up)} .chg.d{color:var(--down)}
+.heat td{padding:0;border-bottom:1px solid var(--panel)} .heat td.c{width:34px;height:22px;text-align:center;font-size:11px;border-right:1px solid var(--panel)}
+.heat td.l{padding:0 9px}
+.parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;padding:10px 14px}
+.part{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.part .l{color:var(--muted);font-size:12.5px}
+form{display:flex;gap:6px;align-items:center}
+input{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:5px;padding:5px 9px;font:inherit;width:180px}
+button{background:var(--accent);border:0;color:#fff;border-radius:5px;padding:5px 12px;font:inherit;cursor:pointer}
+details>summary{cursor:pointer;color:var(--muted);padding:8px 14px}
+.tag{display:inline-block;font-size:11px;border-radius:3px;padding:0 5px;margin-left:4px;background:var(--chip);color:var(--muted)}
+@media (max-width:640px){ .wrap{padding:10px} }
+</style>
+<link rel="stylesheet" href="/radar/static/theme.css">
+<script src="/radar/static/theme.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div class="sub"><a href="index.html">← 隔日沖分點雷達</a> · <a href="bottom.html">抄底雷達</a> · <a href="pairs.html">同族群配對</a></div>
+    <form id="find"><input id="q" placeholder="找族群：族群名或股票"><button>查詢</button></form>
+  </div>
+  <h1>族群強度排行</h1>
+  <div class="sub" id="meta"></div>
+
+  <div class="panel">
+    <div class="hd"><b>今天哪些族群最強</b><span class="sub">點一列看族群裡的個股</span></div>
+    <div class="answer" id="ans"></div>
+    <div class="scroll"><table class="tbl" id="rank"></table></div>
+  </div>
+
+  <div class="panel" id="detail" style="display:none">
+    <div class="hd"><b id="dtitle"></b><span class="sub" id="dsub"></span></div>
+    <div class="parts" id="dparts"></div>
+    <div class="scroll"><table class="tbl" id="dtbl"></table></div>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>族群輪動：最近 20 天的強度分數</b><span class="sub">顏色越亮越強，滑鼠移上去看分數和 5 日漲幅</span></div>
+    <div class="scroll"><table class="tbl heat" id="heat"></table></div>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>回測：強勢族群之後還會比較強嗎？</b><span class="sub" id="bsub"></span></div>
+    <div class="answer" id="bans"></div>
+    <div class="scroll"><table class="tbl" id="btbl"></table></div>
+    <details><summary>每月表現（5 天後）</summary><div class="scroll"><table class="tbl" id="bmonth"></table></div></details>
+  </div>
+
+  <p class="sub">資料：證交所、櫃買中心每日行情（報酬已用官方昨收還原權息）、融資餘額，證交所 ISIN 產業別。只算 20 日均成交額 2,000 萬以上的股票，族群內等權平均。排行只是統計，不構成投資建議。</p>
+</div>
+
+<script src="stocks/index.js"></script>
+<script>
+const D = /*__DATA__*/null;
+const PAGES = window.STOCK_PAGES || {};
+const $ = id => document.getElementById(id);
+const md = d => d ? (+d.slice(5,7)) + '/' + (+d.slice(8,10)) : '';
+const pct = (x, nd=0) => x == null ? '—' : (x*100).toFixed(nd) + '%';
+const spct = (x, nd=1) => x == null ? '—' : (x > 0 ? '+' : '') + (x*100).toFixed(nd) + '%';
+const cls = x => x == null ? 'muted' : x > 0 ? 'up' : x < 0 ? 'down' : '';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const price = x => x == null ? '—' : x.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+const bar = v => v == null ? '—' : `<span class="bar"><i style="width:${Math.max(0, Math.min(100, v))}%"></i><span>${v.toFixed(0)}</span></span>`;
+const spark = arr => {
+  const pts = arr.map((v, i) => v == null ? null : [i / (arr.length - 1) * 80, 20 - v / 100 * 18 - 1]).filter(Boolean);
+  if (pts.length < 2) return '';
+  return `<svg width="80" height="20" viewBox="0 0 80 20" style="vertical-align:middle"><line x1="0" x2="80" y1="11" y2="11" stroke="#2a2f3a"/><polyline fill="none" stroke="var(--spark)" stroke-width="1.5" points="${pts.map(p => p.map(x => x.toFixed(1)).join(',')).join(' ')}"/></svg>`;
+};
+// 熱力圖：單一藍色色階，低分接近底色、高分越亮
+const heatColor = v => {
+  if (v == null) return 'transparent';
+  const t = Math.max(0, Math.min(1, v / 100));
+  const a = [23, 32, 51], b = [28, 92, 171], c = [134, 182, 239];
+  const mix = (x, y, k) => x.map((xi, i) => Math.round(xi + (y[i] - xi) * k));
+  const rgb = t < 0.5 ? mix(a, b, t / 0.5) : mix(b, c, (t - 0.5) / 0.5);
+  return `rgb(${rgb.join(',')})`;
+};
+let selected = null;
+
+function header(){
+  const T = D.taiex || {};
+  $('meta').innerHTML = `資料日 ${D.date} · 加權指數 今天 <span class="${cls(T.r1)}">${spct(T.r1)}</span>、5 日 <span class="${cls(T.r5)}">${spct(T.r5)}</span>、20 日 <span class="${cls(T.r20)}">${spct(T.r20)}</span> · 產生於 ${D.generated_at}`;
+  const top = D.rows.slice(0, 5), bot = D.rows.slice(-3).reverse();
+  const B = D.backtest.find(b => b.h === 5) || D.backtest[0];
+  $('ans').innerHTML = `最強：${top.map(r => `<b>${esc(r.industry)}</b>（5 日 <span class="${cls(r.r5)}">${spct(r.r5)}</span>）`).join('、')}。
+    最弱：${bot.map(r => `${esc(r.industry)}（<span class="${cls(r.r5)}">${spct(r.r5)}</span>）`).join('、')}。<br>
+    <b>強度分數</b>是族群之間的相對排名（0–100）：${D.params.parts.map(p => p.label).join('、')}，各自在所有族群裡排第幾，再平均。
+    大盤一起跌的時候，跌得少的族群也會排前面。<br>
+    <span class="warn">回測：排名前 5 的族群，之後 5 天平均 ${spct(B.top, 2)}，全部族群 ${spct(B.all, 2)}，只有 ${pct(B.top_beat)} 的日子贏過平均。這個排行適合看「現在錢在哪」，不適合拿來預測。</span>`;
+}
+
+function rankTable(){
+  const head = `<tr><th>排名</th><th>vs 5 日前</th><th class="l">族群</th><th class="l">強度分數</th><th class="l">近 60 天強度</th><th>今天</th><th>5 日</th><th>20 日</th><th>60 日</th>
+    <th>上漲家數</th><th>站上月線</th><th>創 20 日新高</th><th>漲停<br>今/5日</th><th>資金流入</th><th>融資 5 日${D.fin_date && D.fin_date !== D.date ? '（' + md(D.fin_date) + '）' : ''}</th><th>檔數</th></tr>`;
+  $('rank').innerHTML = head + D.rows.map(r => {
+    const d = r.rank5 == null ? null : r.rank5 - r.rank;
+    const chg = d == null ? '<span class="muted">—</span>' : d > 0 ? `<span class="chg u">▲${d}</span>` : d < 0 ? `<span class="chg d">▼${-d}</span>` : '<span class="muted">–</span>';
+    return `<tr class="click" data-g="${esc(r.industry)}"><td>${r.rank}</td><td>${chg}</td><td class="l"><b>${esc(r.industry)}</b></td><td class="l">${bar(r.score)}</td><td class="l">${spark(r.spark)}</td>
+      <td class="${cls(r.r1)}">${spct(r.r1)}</td><td class="${cls(r.r5)}">${spct(r.r5)}</td><td class="${cls(r.r20)}">${spct(r.r20)}</td><td class="${cls(r.r60)}">${spct(r.r60)}</td>
+      <td>${pct(r.up)}</td><td>${pct(r.above20)}</td><td>${pct(r.newhigh)}</td><td>${r.limitup || 0} / ${r.limitup5 || 0}</td>
+      <td class="${cls(r.flow)}">${spct(r.flow, 0)}</td><td class="${cls(r.fin5)}">${spct(r.fin5)}</td><td>${r.n}</td></tr>`;
+  }).join('') + `<tr><td colspan="16" class="l muted" style="white-space:normal">資金流入 = 族群今天的成交金額占全市場比例，跟過去 20 天平均比；正值代表資金往這個族群集中。融資餘額大約晚上 9 點才公布，還沒公布時用前一個交易日的。上漲家數、站上月線、創新高都是族群內股票的比例。</td></tr>`;
+}
+
+let sortKey = 'r5';
+const finLbl = () => D.fin_date && D.fin_date !== D.date ? '（' + md(D.fin_date) + '）' : '';
+function detail(g){
+  selected = g;
+  const r = D.rows.find(x => x.industry === g);
+  const ms = (D.members[g] || []).slice();
+  $('detail').style.display = '';
+  $('dtitle').textContent = `${g}：排名第 ${r.rank}，強度 ${r.score.toFixed(0)}`;
+  $('dsub').textContent = `${ms.length} 檔（20 日均成交額 ${D.params.min_amt / 1e4} 萬以上）· 點欄位標題排序 · 點代號看個股分析`;
+  $('dparts').innerHTML = D.params.parts.map(p => `<div class="part"><div class="l">${p.label}（在所有族群的百分位）</div>${bar(r.parts[p.key])}</div>`).join('');
+  const val = (m, k) => m[k] == null ? -Infinity : m[k];
+  ms.sort((a, b) => val(b, sortKey) - val(a, sortKey));
+  const th = (k, t) => `<th class="sort" data-k="${k}">${t}${sortKey === k ? ' ▼' : ''}</th>`;
+  $('dtbl').innerHTML = `<tr><th class="l">代號</th><th class="l">名稱</th><th>收盤</th>${th('r1','今天')}${th('r5','5 日')}${th('r20','20 日')}${th('r60','60 日')}${th('volr','量比')}<th>站上月線</th><th>創新高</th>${th('fin5', '融資 5 日' + finLbl())}${th('amt','成交額(億)')}</tr>` +
+    ms.map(m => `<tr><td class="l"><a href="${PAGES[m.code] ? 'stocks/' + m.code + '.html' : 'index.html?q=' + m.code}">${m.code}</a></td><td class="l">${esc(m.name)}${m.limitup ? '<span class="tag up">漲停</span>' : ''}</td><td>${price(m.close)}</td>
+      <td class="${cls(m.r1)}">${spct(m.r1)}</td><td class="${cls(m.r5)}">${spct(m.r5)}</td><td class="${cls(m.r20)}">${spct(m.r20)}</td><td class="${cls(m.r60)}">${spct(m.r60)}</td>
+      <td>${m.volr == null ? '—' : m.volr.toFixed(2)}</td><td>${m.above20 ? '✓' : ''}</td><td>${m.newhigh ? '✓' : ''}</td><td class="${cls(m.fin5)}">${spct(m.fin5)}</td><td>${m.amt == null ? '—' : m.amt.toFixed(2)}</td></tr>`).join('');
+  document.querySelectorAll('#rank tr.sel').forEach(x => x.classList.remove('sel'));
+  const tr = [...document.querySelectorAll('#rank tr.click')].find(x => x.dataset.g === g);
+  if (tr) tr.classList.add('sel');
+}
+
+function heat(){
+  const days = D.heat_days;
+  $('heat').innerHTML = `<tr><th class="l">族群</th>${days.map((d, i) => `<th style="padding:4px 0;text-align:center;font-size:11px">${i % 2 === days.length % 2 ? md(d) : ''}</th>`).join('')}</tr>` +
+    D.rows.map(r => `<tr class="click" data-g="${esc(r.industry)}"><td class="l">${esc(r.industry)}</td>${D.heat[r.industry].map((v, i) =>
+      `<td class="c" style="background:${heatColor(v)};color:${v != null && v > 55 ? '#0b0b0b' : '#c3c2b7'}" title="${esc(r.industry)} ${days[i]}：強度 ${v == null ? '—' : v.toFixed(0)}，5 日 ${spct(D.heat_r5[r.industry][i])}">${v == null ? '' : v.toFixed(0)}</td>`).join('')}</tr>`).join('');
+}
+
+function backtest(){
+  const B = D.backtest;
+  const b5 = B.find(b => b.h === 5) || B[0];
+  $('bsub').textContent = `${b5.from_} ~ ${b5.to}，每天依當天的強度分數排名（只用當天以前的資料）`;
+  const weak = B.every(b => b.ic < 0.05 || b.top_beat < 0.55);
+  $('bans').innerHTML = `把每天排名前 5、後 5 的族群，跟之後 1 天、5 天、20 天的族群平均報酬比較。<b>${weak ? '強勢族群之後只比平均好一點點，而且只有大約一半的日子贏過平均，延續性很弱。' : '強勢族群之後有一些延續性。'}</b>
+    排名相關（0 = 沒關係，1 = 完全照排名）都很接近 0。`;
+  $('btbl').innerHTML = `<tr><th class="l">之後幾天</th><th>前 5 名族群</th><th>後 5 名族群</th><th>全部族群</th><th>前 5 名贏過平均的天數</th><th>前 5 名贏過後 5 名的天數</th><th>排名相關</th><th>天數</th></tr>` +
+    B.map(b => `<tr><td class="l">${b.h} 天</td><td class="${cls(b.top)}">${spct(b.top, 2)}</td><td class="${cls(b.bottom)}">${spct(b.bottom, 2)}</td><td class="${cls(b.all)}">${spct(b.all, 2)}</td>
+      <td>${pct(b.top_beat)}</td><td>${pct(b.spread_win)}</td><td>${b.ic.toFixed(3)}</td><td>${b.n}</td></tr>`).join('');
+  $('bmonth').innerHTML = `<tr><th class="l">月份</th><th>前 5 名</th><th>後 5 名</th><th>全部</th><th>天數</th></tr>` +
+    b5.monthly.map(m => `<tr><td class="l">${m.month}</td><td class="${cls(m.top)}">${spct(m.top, 2)}</td><td class="${cls(m.bottom)}">${spct(m.bottom, 2)}</td><td class="${cls(m.all)}">${spct(m.all, 2)}</td><td>${m.n}</td></tr>`).join('');
+}
+
+document.addEventListener('click', e => {
+  const th = e.target.closest('#dtbl th.sort');
+  if (th) { sortKey = th.dataset.k; detail(selected); return; }
+  const tr = e.target.closest('tr.click');
+  if (tr && tr.dataset.g) { detail(tr.dataset.g); $('detail').scrollIntoView({behavior:'smooth'}); history.replaceState(null, '', '?g=' + encodeURIComponent(tr.dataset.g)); }
+});
+$('find').onsubmit = e => {
+  e.preventDefault();
+  const v = $('q').value.trim();
+  if (!v) return;
+  let g = D.rows.find(r => r.industry.includes(v))?.industry;
+  if (!g) for (const [k, ms] of Object.entries(D.members)) if (ms.some(m => m.code === v || m.name.includes(v))) { g = k; break; }
+  if (g) { detail(g); $('detail').scrollIntoView({behavior:'smooth'}); }
+  else { $('detail').style.display = ''; $('dtitle').textContent = `找不到「${v}」`; $('dsub').textContent = '只收 20 日均成交額 2,000 萬以上的股票'; $('dparts').innerHTML = ''; $('dtbl').innerHTML = ''; }
+};
+
+header(); rankTable(); heat(); backtest();
+const g0 = new URLSearchParams(location.search).get('g'), q0 = new URLSearchParams(location.search).get('q');
+if (g0) detail(g0);
+else if (q0) { $('q').value = q0; $('find').requestSubmit(); }
+</script>
+</body>
+</html>

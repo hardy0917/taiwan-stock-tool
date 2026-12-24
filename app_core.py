@@ -9,6 +9,7 @@ import time
 import threading
 import urllib.request
 from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
 
 PORT = 8787
@@ -65,6 +66,23 @@ class throttled_urlopen:
         self._release()
 
     def _release(self):
+        with _outbound_stats_lock:
+            _outbound_stats["current"] -= 1
+        _outbound_semaphore.release()
+
+
+@contextmanager
+def outbound_slot():
+    """給不是用 urllib 的程式用（radar/ 用 requests 連線重用抓券商網站），
+    一樣要先拿到全域流量閥才能對外連線。"""
+    _outbound_semaphore.acquire()
+    with _outbound_stats_lock:
+        _outbound_stats["total"] += 1
+        _outbound_stats["current"] += 1
+        _outbound_stats["peak"] = max(_outbound_stats["peak"], _outbound_stats["current"])
+    try:
+        yield
+    finally:
         with _outbound_stats_lock:
             _outbound_stats["current"] -= 1
         _outbound_semaphore.release()

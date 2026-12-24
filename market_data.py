@@ -4,11 +4,13 @@
 不含任何選股/評分邏輯。
 """
 import json
+import re
 import threading
 import time
 import urllib.parse
 import urllib.request
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 from app_core import HEADERS, fetch_json, safe_float, throttled_urlopen
 
@@ -116,15 +118,34 @@ def _mis_index_quote(ex_ch, name):
     }
 
 
+def _yahoo_prev_close(result):
+    """日K回應裡的前一個交易日收盤價。
+
+    不能用 meta 的 chartPreviousClose：那是「整段圖表第一天的前一天」，range=5d 時是一週前的
+    收盤，漲跌方向都可能相反。優先用 Yahoo 自己公布的漲跌幅反推；沒有這個欄位時，
+    才用最新報價當天以前的最後一根日K。"""
+    meta = result.get("meta") or {}
+    price, pct = meta.get("regularMarketPrice"), meta.get("regularMarketChangePercent")
+    if price is None:
+        return None
+    if pct is not None and pct > -100:
+        return round(price / (1 + pct / 100), 4)
+    offset = meta.get("gmtoffset") or 0
+    today = ((meta.get("regularMarketTime") or 0) + offset) // 86400
+    closes = ((result.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+    before = [c for ts, c in zip(result.get("timestamp") or [], closes) if (ts + offset) // 86400 < today]
+    return before[-1] if before else None  # 前一天剛好缺值就回 None，不拿更早的冒充昨收
+
+
 def fetch_yahoo_quote(symbol, name, ttl=60):
-    """用 Yahoo Finance 公開圖表 API 的 meta 欄位抓即時（或近即時）報價，
+    """用 Yahoo Finance 公開圖表 API 抓即時（或近即時）報價，
     通用於美股指數、外匯等 TWSE MIS 沒有的標的。"""
     try:
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}?interval=1d&range=5d"
         data = fetch_json(url, ttl=ttl)
-        meta = ((data.get("chart") or {}).get("result") or [{}])[0].get("meta") or {}
-        price = meta.get("regularMarketPrice")
-        prev_close = meta.get("previousClose") or meta.get("chartPreviousClose")
+        result = ((data.get("chart") or {}).get("result") or [{}])[0]
+        price = (result.get("meta") or {}).get("regularMarketPrice")
+        prev_close = _yahoo_prev_close(result)
         change = round(price - prev_close, 4) if price is not None and prev_close else None
         change_pct = round(change / prev_close * 100, 2) if change is not None and prev_close else None
         return {"name": name, "price": price, "prev_close": prev_close,
@@ -138,26 +159,43 @@ def fetch_sox_index():
     return fetch_yahoo_quote("^SOX", "費城半導體指數")
 
 
-def fetch_txf_futures():
-    """台指期近月合約（日盤／夜盤共用同一個合約，依查詢當下所屬的交易時段回報最新成交）"""
+_TXF_MONTH = re.compile(r"TXF[A-L]\d-[FM]")  # 台指期月合約（F 日盤、M 夜盤）；TXF-S、TXF-P 是加權指數現貨，不是期貨
+
+
+def _txf_near_month(market_type):
+    """近月台指期報價，market_type："0" 日盤、"1" 夜盤。清單依到期月排序，取第一個有成交價的。"""
+    req = urllib.request.Request(
+        "https://mis.taifex.com.tw/futures/api/getQuoteList",
+        data=json.dumps({"MarketType": market_type, "SymbolType": "F", "KindID": "1"}).encode("ascii"),
+        headers={**HEADERS, "Content-Type": "application/json"},
+    )
+    with throttled_urlopen(req, timeout=10) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    quotes = ((data.get("RtData") or {}).get("QuoteList")) or []
+    return next((q for q in quotes if _TXF_MONTH.fullmatch(q.get("SymbolID") or "") and safe_float(q.get("CLastPrice"))), None)
+
+
+def fetch_txf_futures(now=None):
+    """台指期近月合約：日盤開盤到夜盤開盤前（08:45～15:00）給日盤，其餘時間給夜盤。
+    當天沒有日盤（假日）或夜盤還沒成交時，改用另一個時段的最新成交。"""
+    now = now or datetime.now(timezone(timedelta(hours=8)))
+    is_day = (8, 45) <= (now.hour, now.minute) < (15, 0)
     try:
-        req = urllib.request.Request(
-            "https://mis.taifex.com.tw/futures/api/getQuoteList",
-            data=b'{"MarketType":"0","SymbolType":"F","KindID":"1"}',
-            headers={**HEADERS, "Content-Type": "application/json"},
-        )
-        with throttled_urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        quotes = ((data.get("RtData") or {}).get("QuoteList")) or []
-        txf = next((q for q in quotes if q.get("SymbolID") == "TXF-S"), None)
-        if not txf:
+        q = _txf_near_month("0") if is_day else _txf_near_month("1")
+        if is_day and (not q or q.get("CDate") != now.strftime("%Y%m%d")):
+            night = _txf_near_month("1")
+            if night:
+                q, is_day = night, False
+        elif not is_day and not q:
+            q, is_day = _txf_near_month("0"), True
+        if not q:
             return None
-        price = safe_float(txf.get("CLastPrice"))
-        prev_close = safe_float(txf.get("CRefPrice"))
-        change = safe_float(txf.get("CDiff"))
-        change_pct = round(change / prev_close * 100, 2) if change is not None and prev_close else None
-        return {"name": "台指期（近月，日盤／夜盤共用）", "price": price, "prev_close": prev_close,
-                "change": change, "change_pct": change_pct, "time": txf.get("CTime")}
+        price, prev_close = safe_float(q.get("CLastPrice")), safe_float(q.get("CRefPrice"))
+        change = round(price - prev_close, 2) if prev_close else None
+        change_pct = round(change / prev_close * 100, 2) if change is not None else None
+        session = "日盤" if is_day else "夜盤"
+        return {"name": f"台指期近月（{session}）", "price": price, "prev_close": prev_close,
+                "change": change, "change_pct": change_pct, "time": q.get("CTime"), "session": session}
     except Exception:
         return None
 

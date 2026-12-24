@@ -46,6 +46,11 @@
   const modalBody = $("#modalBody");
   const modalHomes = new Map(); // contentEl -> 原本所在位置，回到頁面上時要放回去
   const modalStack = []; // 疊在下面、還沒關閉的上幾層 {title, contentEl}
+  // 疊在下面的內容先藏在這裡，不要整個移出頁面：走勢圖還在載入時就點開別的視窗，
+  // 載完要畫圖卻用 $("#chart") 找不到容器，退回來會是一張空白的圖
+  const modalParking = document.createElement("div");
+  modalParking.hidden = true;
+  document.body.appendChild(modalParking);
 
   function openModal(title, contentEl, onFirstOpen) {
     if (!modalHomes.has(contentEl)) {
@@ -54,6 +59,7 @@
     if (modalOverlay.classList.contains("open") && modalBody.firstElementChild
         && modalBody.firstElementChild !== contentEl) {
       modalStack.push({ title: modalTitle.textContent, contentEl: modalBody.firstElementChild });
+      modalParking.appendChild(modalBody.firstElementChild);
     }
     modalTitle.textContent = title;
     modalBody.innerHTML = "";
@@ -70,6 +76,18 @@
     if (contentEl) contentEl.style.display = "none";
     modalBody.innerHTML = "";
 
+    // 關掉的這一層先放回頁面原位，再決定要不要退回上一層。以前只有最後一層才放回去，
+    // 疊在上面的區塊（例如從產業成分股點進走勢圖）會留在頁面外，之後 $("#chartCard")
+    // 找不到，走勢圖就打不開，要重新整理才會好。同一個區塊還疊在下面時先不放，等最後一次關閉。
+    if (contentEl && modalHomes.has(contentEl) && !modalStack.some((m) => m.contentEl === contentEl)) {
+      const home = modalHomes.get(contentEl);
+      if (home.parent) {
+        const next = home.next && home.next.parentNode === home.parent ? home.next : null;
+        home.parent.insertBefore(contentEl, next);
+      }
+      modalHomes.delete(contentEl);
+    }
+
     if (modalStack.length) {
       // 底下還疊著上一層彈窗，退回去顯示上一層，不整個關掉
       const prev = modalStack.pop();
@@ -81,23 +99,15 @@
 
     modalOverlay.classList.remove("open");
     document.body.style.overflow = "";
-    if (contentEl && modalHomes.has(contentEl)) {
-      const home = modalHomes.get(contentEl);
-      if (home.parent) {
-        if (home.next) home.parent.insertBefore(contentEl, home.next);
-        else home.parent.appendChild(contentEl);
-      }
-      modalHomes.delete(contentEl);
-    }
   }
 
   $("#modalCloseBtn").addEventListener("click", closeModal);
   modalOverlay.addEventListener("click", (e) => { if (e.target === modalOverlay) closeModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
-  // ---------- 頂部導覽列：每個按鈕都是彈窗叫出對應區塊，不用滑滾輪找 ----------
+  // ---------- 主選單的選項：彈窗叫出對應區塊，不用滑滾輪找（選單開合在 12d_main_nav.js） ----------
   function openDailyWatchlistModal() {
-    openModal("📋 明日觀察清單", $("#dailyWatchlistCard"));
+    openModal("明日觀察清單", $("#dailyWatchlistCard"));
   }
   function openWatchlistModal() {
     openModal("觀察清單", $("#watchlistCard"));
@@ -120,7 +130,7 @@
   $("#navShortScreenerBtn").addEventListener("click", openShortScreenerModal);
   $("#navInstitutionalScreenerBtn").addEventListener("click", openInstitutionalScreenerModal);
 
-  // ---------- 頂部導覽列：美元/日圓、美元/台幣快速叫出走勢圖並直接帶入匯率 ----------
+  // ---------- 主選單：美元/日圓、美元/台幣快速叫出走勢圖並直接帶入匯率 ----------
   function jumpToFxChart(key, name) {
     openChartModal();
     loadIndexChart(key, name);
@@ -132,7 +142,7 @@
   let sectorLoaded = false, marketLoaded = false;
 
   function openSectorModal() {
-    openModal("產業資金流向（今日）", $("#sectorFlowContent"), () => {
+    openModal("產業資金流向", $("#sectorFlowContent"), () => {
       if (!sectorLoaded) { sectorLoaded = true; loadSectorFlow(); }
     });
   }
@@ -259,7 +269,7 @@
 
   let newsLoaded = false;
   function openNewsModal() {
-    openModal("📰 重要新聞", $("#newsCard"), () => {
+    openModal("重要新聞", $("#newsCard"), () => {
       if (!newsLoaded) { newsLoaded = true; loadNews(); }
     });
   }

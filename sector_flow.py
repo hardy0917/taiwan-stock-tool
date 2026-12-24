@@ -66,6 +66,11 @@ def fetch_sector_flow():
     day_data = fetch_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", ttl=300)
     revenue_map = fetch_monthly_revenue()
     trade_date = _roc_date_from_yyyymmdd(day_data[0].get("Date")) if day_data else None
+    # 這個來源要到隔天才換成新的一天，畫面要標實際日期，不能寫「今日」
+    iso_date = None
+    if trade_date:
+        y, m, d = trade_date.split("/")
+        iso_date = f"{int(y) + 1911}-{m}-{d}"
 
     sectors = {}
     for row in day_data:
@@ -101,6 +106,7 @@ def fetch_sector_flow():
             continue
         results.append({
             "industry": industry,
+            "date": iso_date,
             "stock_count": s["stock_count"],
             "advance": s["advance"],
             "decline": s["decline"],

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抄底雷達</title>
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --text:#e6e8ec; --muted:#9aa3b2; --ink2:#c3c2b7;
+  --up:#ef4444; --down:#22c55e; --warn:#f59e0b; --chip:#232834; --accent:#3b82f6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:16px}
+a{color:#60a5fa;text-decoration:none}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:var(--muted);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:14px 0;overflow:hidden}
+.panel>.hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.panel>.hd b{font-size:15px}
+.bd{padding:12px 14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.tile .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .l{color:var(--muted);font-size:12.5px}
+.tile .c{color:var(--ink2);font-size:12.5px;margin-top:3px}
+.answer{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:6px;padding:10px 14px;margin-bottom:12px;color:var(--ink2)}
+.answer b{color:var(--text)}
+.tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tbl th{color:var(--muted);font-weight:500;font-size:12.5px;text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl th.l,.tbl td.l{text-align:left}
+.scroll{overflow-x:auto}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .warn{color:var(--warn)}
+.bar{position:relative;height:18px;background:var(--chip);border-radius:3px;min-width:110px;overflow:hidden}
+.bar>i{position:absolute;left:0;top:0;bottom:0;background:rgba(239,68,68,.18);border-right:2px solid var(--up)}
+.bar>b{position:absolute;top:-2px;bottom:-2px;width:0;border-left:1px dashed var(--muted)}
+.bar>span{position:relative;font-size:12px;padding:0 6px;line-height:18px}
+.tag{display:inline-block;font-size:11px;border-radius:3px;padding:0 5px;margin-left:4px;background:var(--chip);color:var(--muted)}
+form{display:flex;gap:6px;align-items:center}
+input{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:5px;padding:5px 9px;font:inherit;width:170px}
+button{background:var(--accent);border:0;color:#fff;border-radius:5px;padding:5px 12px;font:inherit;cursor:pointer}
+details>summary{cursor:pointer;color:var(--muted);padding:8px 14px}
+@media (max-width:640px){ .wrap{padding:10px} .tbl th,.tbl td{padding:6px 7px} }
+</style>
+<link rel="stylesheet" href="/radar/static/theme.css">
+<script src="/radar/static/theme.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div class="sub"><a href="index.html">← 回隔日沖分點雷達</a> · <a href="pairs.html">同族群配對</a> · <a href="sectors.html">族群強度</a></div>
+  <h1>抄底雷達</h1>
+  <div class="sub" id="meta"></div>
+
+  <div class="panel">
+    <div class="hd"><b>大盤：現在跟過去哪些時候很像？</b><span class="sub" id="mksub"></span></div>
+    <div class="bd">
+      <div class="answer" id="mkans"></div>
+      <div class="tiles" id="mktiles"></div>
+    </div>
+    <details><summary id="epsum"></summary><div class="scroll"><table class="tbl" id="eps"></table></div></details>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>個股：跌深的股票，5 天後收盤比今天高的比例</b><span class="sub" id="stsub"></span>
+      <form id="find" style="margin-left:auto"><input id="q" placeholder="查個股：代號或名稱"><button>查詢</button></form>
+    </div>
+    <div class="bd">
+      <div class="answer" id="stans"></div>
+      <div class="tiles" id="sttiles"></div>
+    </div>
+    <div class="scroll"><table class="tbl" id="one"></table></div>
+    <div class="hd" style="border-top:1px solid var(--line)"><b>今天的抄底候選</b><span class="sub" id="candsub"></span></div>
+    <div class="scroll"><table class="tbl" id="cand"></table></div>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>個股模型的回測</b><span class="sub" id="evsub"></span></div>
+    <div class="scroll"><table class="tbl" id="calib"></table></div>
+    <div class="scroll"><table class="tbl" id="coef"></table></div>
+  </div>
+
+  <p class="sub">大盤資料：證交所加權指數（2005 年起）。個股：證交所、櫃買中心每日行情，報酬已用官方昨收調整除權息。機率是歷史統計，不代表未來，也不構成投資建議；是否進場、部位大小和停損請自己判斷。</p>
+</div>
+
+<script src="stocks/index.js"></script>
+<script>
+const D = /*__DATA__*/null;
+const PAGES = window.STOCK_PAGES || {};
+const $ = id => document.getElementById(id);
+const md = d => d ? (+d.slice(5,7)) + '/' + (+d.slice(8,10)) : '';
+const pct = (x, nd=0) => x == null ? '—' : (x*100).toFixed(nd) + '%';
+const spct = (x, nd=1) => x == null ? '—' : (x > 0 ? '+' : '') + (x*100).toFixed(nd) + '%';
+const cls = x => x == null ? 'muted' : x > 0 ? 'up' : x < 0 ? 'down' : '';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const price = x => x == null ? '—' : x.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+const code = c => PAGES[c] ? `<a href="stocks/${c}.html">${c}</a>` : `<a href="index.html?q=${c}" title="產生個股分析">${c}</a>`;
+const tile = (v, l, c='', cl='') => `<div class="tile"><div class="v ${cl}">${v}</div><div class="l">${l}</div>${c ? `<div class="c">${c}</div>` : ''}</div>`;
+const frac = (p, n) => `${Math.round(p*n)}/${n}`;
+
+function market(){
+  const M = D.market, T = M.today;
+  $('mksub').textContent = `加權指數 ${md(M.date)} 收 ${M.close.toLocaleString()} · 比對 ${M.since.slice(0,4)} 年以來每一天`;
+  const word = M.up5 >= M.base_up5 + 0.1 ? '比平常更容易反彈' : M.up5 <= M.base_up5 - 0.1 ? '比平常更容易續跌' : '跟平常差不多';
+  $('mkans').innerHTML = `今天加權指數 5 天 <b class="${cls(T.ret5)}">${spct(T.ret5)}</b>、距 20 日高點 <b class="${cls(T.dd20)}">${spct(T.dd20)}</b>、距季線 <b class="${cls(T.dist60)}">${spct(T.dist60)}</b>。
+    過去最像的 <b>${M.n}</b> 段行情裡，<b>5 天後上漲 ${frac(M.up5, M.n)}（${pct(M.up5)}）</b>、20 天後上漲 ${frac(M.up20, M.n)}（${pct(M.up20)}）。
+    平常任何一天買進，5 天後上漲的機率是 ${pct(M.base_up5)}，所以現在<b>${word}</b>。樣本只有 ${M.n} 段，誤差很大。`;
+  $('mktiles').innerHTML =
+    tile(pct(M.up5), '相似行情：5 天後上漲機率', `平常 ${pct(M.base_up5)} · 平均 ${spct(M.f5)}（平常 ${spct(M.base_f5)}）`, M.up5 >= 0.5 ? 'up' : 'down') +
+    tile(pct(M.up20), '相似行情：20 天後上漲機率', `平常 ${pct(M.base_up20)} · 平均 ${spct(M.f20)}（平常 ${spct(M.base_f20)}）`, M.up20 >= 0.5 ? 'up' : 'down') +
+    tile(spct(M.mae5), '買進後 5 天內最低點（中位數）', `最差的一次 ${spct(M.worst_mae5)}：抄底常常還要再忍一段`, 'down');
+  $('epsum').textContent = `看這 ${M.n} 段相似行情（越上面越近期）`;
+  $('eps').innerHTML = `<tr><th class="l">日期</th><th>當時 5 日漲跌</th><th>距 20 日高</th><th>距季線</th><th>5 天後</th><th>20 天後</th><th>之後 5 天最低</th></tr>` +
+    M.episodes.map(e => `<tr><td class="l">${e.date}</td><td class="${cls(e.ret5)}">${spct(e.ret5)}</td><td class="${cls(e.dd20)}">${spct(e.dd20)}</td><td class="${cls(e.dist60)}">${spct(e.dist60)}</td>
+      <td class="${cls(e.f5)}">${spct(e.f5)}</td><td class="${cls(e.f20)}">${spct(e.f20)}</td><td class="${cls(e.mae5)}">${spct(e.mae5)}</td></tr>`).join('');
+}
+
+const pbar = (p, base) => `<div class="bar"><i style="width:${Math.round(p*100)}%"></i><b style="left:${Math.round(base*100)}%" title="平均 ${pct(base)}"></b><span>${pct(p)}</span></div>`;
+const head = `<tr><th class="l">代號</th><th class="l">名稱</th><th>收盤</th><th>今天</th><th>5 日</th><th>20 日</th><th>距 20 日高</th><th>量比</th><th>連跌</th><th class="l">同跌幅股票 5 天後收高</th>${D.model_ok ? '<th class="l">模型機率</th>' : ''}</tr>`;
+const row = s => `<tr><td class="l">${code(s.code)}</td><td class="l">${esc(s.name)}${s.limit_down ? '<span class="tag">跌停</span>' : ''}</td><td>${price(s.close)}</td>
+  <td class="${cls(s.ret1)}">${spct(s.ret1)}</td><td class="${cls(s.ret5)}">${spct(s.ret5)}</td><td class="${cls(s.ret20)}">${spct(s.ret20)}</td><td class="${cls(s.dd20)}">${spct(s.dd20)}</td>
+  <td>${s.lvr.toFixed(2)}</td><td>${s.streak || ''}</td><td class="l" title="${esc(s.bucket)}，過去 ${s.n.toLocaleString()} 筆">${pbar(s.p, D.base_today)}</td>${D.model_ok ? `<td class="l">${pbar(s.p_model, D.base_today)}</td>` : ''}</tr>`;
+
+function stocks(){
+  const E = D.eval, A = E.all, P = D.params;
+  const cands = D.stocks.filter(s => s.cand);
+  const B = D.buckets;
+  $('stsub').textContent = `${md(D.date)} · ${D.stocks.length} 檔（20 日均成交額 ${P.min_amt/1e4} 萬以上）`;
+  const deep = B.filter(b => b.label !== '跌不到 5%' && b.label !== '跌 5–10%' && b.n);
+  $('stans').innerHTML = `個股沒辦法算出可靠的「這一檔的機率」：我用 ${D.coefs.length} 個價量因子訓練的模型，回測同一天內挑股票的 AUC 只有 <b>${A.day_auc?.toFixed(2)}</b>（0.5 = 隨機），${D.model_ok ? '勉強可用，所以下面也列出模型機率。' : '<b>沒有預測力，所以不採用</b>。'}
+    下面改列「跟它跌得差不多深的股票，過去 5 天後收高的比例」。過去這幾個月所有股票的平均是 <b>${pct(D.base_today)}</b>，
+    跌得深的股票：${deep.map(b => `${b.label} <b>${pct(b.up)}</b>`).join('、')}。<b>${deep.every(b => b.up < D.base_today) ? '最近的行情是越跌越容易再跌，不是越跌越容易反彈。' : '跌深股並沒有明顯比較容易反彈。'}</b>`;
+  $('sttiles').innerHTML = B.map(b => tile(b.n ? pct(b.up) : '—', `${b.label}：5 天後收高`, b.n ? `平均 5 天 ${spct(b.ret)} · ${b.n.toLocaleString()} 筆` : '沒有樣本', b.n ? cls(b.up - D.base_today) : '')).join('');
+  $('candsub').textContent = `${cands.length} 檔（距 20 日高跌 ${pct(-P.cand_dd)} 以上或 5 天跌 ${pct(-P.cand_ret5)} 以上），跌最深的在上面。虛線 = 全部股票平均 ${pct(D.base_today)}`;
+  $('cand').innerHTML = head + cands.map(row).join('');
+  $('find').onsubmit = e => {
+    e.preventDefault();
+    const v = $('q').value.trim();
+    const hits = D.stocks.filter(s => s.code === v || (v && s.name && s.name.includes(v))).slice(0, 10);
+    $('one').innerHTML = v ? (hits.length ? head + hits.map(row).join('') : `<tr><td class="l muted">找不到「${esc(v)}」（成交太少的股票不在模型裡）</td></tr>`) : '';
+  };
+}
+
+function evaluation(){
+  const A = D.eval.all;
+  $('evsub').textContent = `${A.from_} ~ ${A.to}，${A.days} 天、${A.n.toLocaleString()} 筆，每 5 天只用過去的資料重新訓練 · ${D.model_ok ? '已採用' : '未採用（沒有預測力）'}`;
+  $('calib').innerHTML = `<tr><th class="l">模型分數（分 5 組）</th><th>平均預測</th><th>實際 5 天後收高</th><th>平均 5 天報酬</th><th>筆數</th></tr>` +
+    A.calib.map((c,i) => `<tr><td class="l">第 ${i+1} 組${i === 0 ? '（最不看好）' : i === A.calib.length-1 ? '（最看好）' : ''}</td><td>${pct(c.p)}</td><td>${pct(c.actual)}</td><td class="${cls(c.ret)}">${spct(c.ret,2)}</td><td>${c.n.toLocaleString()}</td></tr>`).join('') +
+    `<tr><td class="l muted" colspan="5">Brier ${A.brier.toFixed(4)} vs 只用平均 ${A.brier_base.toFixed(4)}（越低越好）</td></tr>`;
+  $('coef').innerHTML = `<tr><th class="l">因子（標準化係數，正 = 越容易 5 天後收高）</th><th>係數</th></tr>` +
+    D.coefs.map(c => `<tr><td class="l">${c.feature}</td><td class="${cls(c.coef)}">${c.coef.toFixed(3)}</td></tr>`).join('');
+}
+
+$('meta').textContent = `資料日 ${D.date} · 產生於 ${D.generated_at}`;
+market(); stocks(); evaluation();
+</script>
+</body>
+</html>

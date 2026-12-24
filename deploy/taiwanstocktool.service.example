@@ -21,6 +21,8 @@ RestartSec=5
 # 全域對外流量閥上限，避免高併發時把證交所/櫃買中心打到限流——見 app_core.py
 # 的 OUTBOUND_CONCURRENCY。要臨時關閉除錯用的統計輸出可以把 TST_DEBUG_STATS 拿掉。
 Environment=TST_OUTBOUND_CONCURRENCY=10
+# 公開架站時關掉籌碼雷達：它會逐頁抓券商網站，而且任何訪客都能觸發更新（見 README）
+Environment=TST_RADAR=0
 
 [Install]
 WantedBy=multi-user.target

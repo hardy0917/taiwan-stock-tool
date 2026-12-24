@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同族群配對</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
+<style>
+:root{
+  --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a; --grid:#232833; --text:#e6e8ec; --muted:#9aa3b2; --ink2:#c3c2b7;
+  --up:#ef4444; --down:#22c55e; --warn:#f59e0b; --chip:#232834; --accent:#3b82f6;
+  --s-a:#3987e5; --s-b:#d95926;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:16px}
+a{color:#60a5fa;text-decoration:none}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:var(--muted);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:14px 0;overflow:hidden}
+.panel>.hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.panel>.hd b{font-size:15px}
+.bd{padding:12px 14px}
+.note{color:var(--ink2);font-size:13px;padding:10px 14px;line-height:1.7}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:12px 14px}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:9px 12px}
+.tile .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .l{color:var(--muted);font-size:12.5px}
+.tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tbl th{color:var(--muted);font-weight:500;font-size:12.5px;text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.tbl th.l,.tbl td.l{text-align:left}
+.tbl tr.click{cursor:pointer} .tbl tr.click:hover td{background:rgba(59,130,246,.08)} .tbl tr.sel td{background:rgba(59,130,246,.14)}
+.scroll{overflow-x:auto}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .warn{color:var(--warn)}
+.tag{display:inline-block;font-size:11.5px;border-radius:3px;padding:0 6px;background:var(--chip);color:var(--muted);white-space:nowrap}
+.tag.ok{color:#93c5fd} .tag.act{color:var(--warn);font-weight:700}
+.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+form{display:flex;gap:6px;align-items:center}
+input,select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:5px;padding:5px 9px;font:inherit;width:190px}
+select{width:auto}
+#rchart{width:100%;height:400px}
+.rlink{font-size:12px;white-space:nowrap}
+button{background:var(--accent);border:0;color:#fff;border-radius:5px;padding:5px 12px;font:inherit;cursor:pointer}
+#chart{width:100%;height:600px}
+.tbl.lv th,.tbl.lv td{padding:5px 10px;font-size:13px}
+.tbl tr.now td{background:rgba(245,158,11,.10)}
+.legendrow{color:var(--muted);font-size:12.5px;padding:0 14px 8px}
+.answer{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:6px;padding:10px 14px;margin:12px 14px;color:var(--ink2)}
+.answer b{color:var(--text)}
+details>summary{cursor:pointer;color:var(--muted);padding:8px 14px}
+@media (max-width:640px){ .wrap{padding:10px} #chart{height:400px} }
+</style>
+<link rel="stylesheet" href="/radar/static/theme.css">
+<script src="/radar/static/theme.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div class="sub"><a href="index.html">← 隔日沖分點雷達</a> · <a href="bottom.html">抄底雷達</a> · <a href="sectors.html">族群強度</a></div>
+    <form id="find"><input id="q" placeholder="找配對：代號或名稱"><button>查詢</button></form>
+  </div>
+  <h1>同族群配對（一多一空）</h1>
+  <div class="sub" id="meta"></div>
+
+  <div class="panel">
+    <div class="hd"><b>怎麼配</b></div>
+    <div class="note" id="how"></div>
+  </div>
+
+  <div class="panel" id="ratiopanel">
+    <div class="hd"><b>任選兩檔：股價比值</b><span class="sub">比值偏離平均多少、兩檔的處置期、主力 5 日集中度（跨族群也可以）</span>
+      <form id="rform" style="margin-left:auto;flex-wrap:wrap"><input id="ra" placeholder="A：代號或名稱" style="width:130px"><span class="muted">÷</span><input id="rb" placeholder="B：代號或名稱" style="width:130px">
+        <select id="rw"><option value="60">近 60 天</option><option value="120">近 120 天</option></select><button>比較</button></form></div>
+    <div class="answer" id="rans">輸入兩檔股票，例如 4979 華星光 ÷ 2426 鼎元。下面表格每一組配對旁邊的「比值 →」也可以直接點。</div>
+    <div class="tiles" id="rtiles"></div>
+    <div id="rchart" style="display:none"></div>
+    <div class="legendrow" id="rlegend"></div>
+    <div class="scroll"><table class="tbl" id="rtbl"></table></div>
+    <details><summary>回測：比值偏離平均之後，真的會回來嗎？</summary><div class="answer" id="rbtans"></div><div class="scroll"><table class="tbl" id="rbt"></table></div></details>
+  </div>
+
+  <div class="panel" id="pairpanel">
+    <div class="hd"><b id="ptitle">配對走勢</b><span class="sub" id="psub"></span></div>
+    <div class="answer" id="pans"></div>
+    <div id="chart"></div>
+    <div class="legendrow">圖上虛線是今天算出的進場、出場點位（另一檔不動時）。圖釘是用目前參數回推的過去訊號：<span class="up">多</span>、<span class="down">空</span>、平（出場）、損（停損），只是示意，不是回測。</div>
+  </div>
+
+  <div class="panel" id="mpanel" style="display:none">
+    <div class="hd"><b id="mtitle"></b><span class="sub">同產業裡相關係數最高的 10 檔，點一列看走勢</span></div>
+    <div class="scroll"><table class="tbl" id="mtbl"></table></div>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>今天的配對訊號</b><span class="sub" id="ssub"></span></div>
+    <div class="scroll"><table class="tbl" id="stbl"></table></div>
+  </div>
+
+  <div class="panel">
+    <div class="hd"><b>回測：這樣配對交易，過去賺不賺？</b><span class="sub" id="bsub"></span></div>
+    <div class="answer" id="bans"></div>
+    <div class="tiles" id="btiles"></div>
+    <div class="scroll"><table class="tbl" id="breason"></table></div>
+    <details><summary>每月表現、最近的交易</summary>
+      <div class="scroll"><table class="tbl" id="bmonth"></table></div>
+      <div class="scroll"><table class="tbl" id="btrades"></table></div>
+    </details>
+  </div>
+
+  <p class="sub">資料：證交所、櫃買中心每日行情（已用官方昨收還原權息）、證交所 ISIN 產業別。放空那一邊要能融券或借券，處置股、停止融券期間（例如股東會前）都不能空，下單前請確認。統計結果不構成投資建議。</p>
+</div>
+
+<script src="stocks/index.js"></script>
+<script>
+const D = /*__DATA__*/null;
+const PAGES = window.STOCK_PAGES || {};
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const md = d => d ? (+d.slice(5,7)) + '/' + (+d.slice(8,10)) : '';
+const pct = (x, nd=0) => x == null ? '—' : (x*100).toFixed(nd) + '%';
+const spct = (x, nd=1) => x == null ? '—' : (x > 0 ? '+' : '') + (x*100).toFixed(nd) + '%';
+const cls = x => x == null ? 'muted' : x > 0 ? 'up' : x < 0 ? 'down' : '';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const P = D.params;
+const nm = c => (D.stocks[c] || {}).name || c;
+const lab = c => `${c} ${esc(nm(c))}`;
+const stockLink = c => `<a href="${PAGES[c] ? 'stocks/' + c + '.html' : 'index.html?q=' + c}" onclick="event.stopPropagation()">${c}</a> ${esc(nm(c))}`;
+const zfmt = z => z == null ? '—' : (z > 0 ? '+' : '') + z.toFixed(2);
+const price = x => x == null || Number.isNaN(x) ? '—' : x.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
+const px = c => price((D.stocks[c] || {}).close);
+// 台股升降單位，點位取整用
+const tickOf = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+const rt = p => { const t = tickOf(p); return Math.round(p / t) * t; };
+// 點位：另一檔維持今天收盤不動時，這一檔要漲 / 跌到多少，價差 z 才會到 k
+// z = (log 價差 − 平均) / 標準差，所以 A 漲 x% ≈ z 增加 ln(1+x)/sd；B 漲則 z 減少 β·ln(1+x)/sd
+function pairLevels(m){
+  const n = D.dates.length, A0 = D.prices[m.a][n - 1], B0 = D.prices[m.b][n - 1];
+  return {A0, B0, A: k => rt(A0 * Math.exp((k - m.z) * m.sd)), B: k => rt(B0 * Math.exp(-(k - m.z) * m.sd / m.beta))};
+}
+const action = (a, b, z) => z >= P.z_entry ? `空 ${esc(nm(a))}、多 ${esc(nm(b))}` : z <= -P.z_entry ? `多 ${esc(nm(a))}、空 ${esc(nm(b))}` : '';
+
+function how(){
+  $('meta').textContent = `資料日 ${D.date} · 產生於 ${D.generated_at}`;
+  $('how').innerHTML = `1. 只在<b>同一個產業</b>裡找（證交所產業別），兩邊 20 日均成交額都要 ${P.min_amt/1e4} 萬以上。<br>
+    2. 用最近 ${P.lookback} 個交易日：<b>相關係數</b>看每天漲跌像不像；<b>共整合</b>看兩檔的價差會不會回到平均（t 值 ≤ ${P.adf} 才算）；<b>半衰期</b>是價差偏離後、回到一半平均要幾天（${P.hl[0]}–${P.hl[1]} 天才實用）。<br>
+    3. <b>z 分數</b> = 價差現在偏離平均幾個標準差。z ≥ +${P.z_entry}：A 相對 B 偏貴 → 空 A、多 B；z ≤ −${P.z_entry} 反過來。z 回到 0 出場，|z| ≥ ${P.z_stop} 停損。<br>
+    4. <b>金額比例</b> A : B = 1 : β（避險比）。例如 β = 1.2，空 A 10 萬就多 B 12 萬。<br>
+    相關係數 ≥ ${P.min_corr}、共整合成立、半衰期和 β 都在範圍內的，才標成「可交易配對」。`;
+}
+
+function levelTable(a, b, m){
+  const L = pairLevels(m), A = esc(nm(a)), B = esc(nm(b)), e = P.z_entry, s = P.z_stop;
+  const now = m.z >= e ? 'short' : m.z <= -e ? 'long' : '';
+  const r = (key, act, cond, ka, kb) => `<tr class="${now && key.startsWith(now) ? 'now' : ''}"><td class="l">${act}${now && key === now ? ' <span class="tag act">現在就在這裡</span>' : ''}</td><td class="l muted">${cond}</td><td>${ka}</td><td>${kb}</td></tr>`;
+  return `<div class="scroll" style="margin-top:8px"><table class="tbl lv">
+    <tr><th class="l">動作</th><th class="l">條件</th><th>${A} 的點位<br><span class="muted">（${B} 維持 ${price(L.B0)}）</span></th><th>${B} 的點位<br><span class="muted">（${A} 維持 ${price(L.A0)}）</span></th></tr>
+    ${r('short', `<b class="down">空 ${A}</b>、<b class="up">多 ${B}</b> 進場`, `z ≥ +${e}`, `漲到 <b>${price(L.A(e))}</b> 以上`, `跌到 <b>${price(L.B(e))}</b> 以下`)}
+    ${r('short-stop', '　└ 停損', `z ≥ +${s}`, `漲到 ${price(L.A(s))} 以上`, `跌到 ${price(L.B(s))} 以下`)}
+    ${r('long', `<b class="up">多 ${A}</b>、<b class="down">空 ${B}</b> 進場`, `z ≤ −${e}`, `跌到 <b>${price(L.A(-e))}</b> 以下`, `漲到 <b>${price(L.B(-e))}</b> 以上`)}
+    ${r('long-stop', '　└ 停損', `z ≤ −${s}`, `跌到 ${price(L.A(-s))} 以下`, `漲到 ${price(L.B(-s))} 以上`)}
+    ${r('exit', '出場（兩個方向都一樣）', 'z 回到 0', `回到 <b>${price(L.A(0))}</b>`, `回到 <b>${price(L.B(0))}</b>`)}
+  </table></div>
+  <div class="muted" style="font-size:12.5px;margin-top:4px">兩檔通常一起動，表上是「另一檔不動」時的參考點位（已依升降單位取整），實際以 z 分數為準。現在 z = ${zfmt(m.z)}。</div>`;
+}
+
+// 用目前參數回推的歷史訊號（標在圖上，示意用，不是回測）
+function pastSignals(z){
+  const ev = [];
+  let pos = 0;
+  for (let i = 1; i < z.length; i++) {
+    const v = z[i];
+    if (v == null) continue;
+    if (pos === 0) {
+      if (v >= P.z_entry) { pos = -1; ev.push({i, t:'open', side:-1}); }
+      else if (v <= -P.z_entry) { pos = 1; ev.push({i, t:'open', side:1}); }
+    } else if ((pos === -1 && v <= P.z_exit) || (pos === 1 && v >= -P.z_exit)) { ev.push({i, t:'exit'}); pos = 0; }
+    else if (Math.abs(v) >= P.z_stop) { ev.push({i, t:'stop'}); pos = 0; }
+  }
+  return ev;
+}
+
+let chart, curPair = null;
+function showPair(a, b, m){
+  curPair = [a, b];
+  const sa = D.series[a], sb = D.series[b];
+  const n = D.dates.length;
+  const ia = D.prices[a], ib = D.prices[b];  // 實際收盤價（沒有還原權息）
+  const z = sa.map((v, i) => v == null || sb[i] == null ? null : (v - m.alpha - m.beta * sb[i]) / m.sd);
+  $('ptitle').textContent = `${a} ${nm(a)} vs ${b} ${nm(b)}`;
+  $('psub').textContent = `${(D.stocks[a] || {}).industry || ''} · 最近 ${n} 個交易日`;
+  const zt = m.z, act = action(a, b, zt);
+  $('pans').innerHTML = `收盤 <b>${esc(nm(a))} ${price(ia[n - 1])}</b> 元、<b>${esc(nm(b))} ${price(ib[n - 1])}</b> 元 · 相關係數 <b>${m.corr.toFixed(2)}</b> · 共整合 t 值 <b>${m.adf.toFixed(2)}</b>${m.adf <= P.adf ? '（成立）' : '（不成立，價差不一定會回來）'} · 半衰期 <b>${m.hl == null ? '∞' : m.hl.toFixed(1) + ' 天'}</b> · 避險比 β <b>${m.beta.toFixed(2)}</b><br>
+    現在 z = <b class="${Math.abs(zt) >= P.z_entry ? 'warn' : ''}">${zfmt(zt)}</b>：${act ? `<b class="warn">${act}</b>（金額 1 : ${m.beta.toFixed(2)}），z 回到 0 出場，|z| ≥ ${P.z_stop} 停損。` : `價差在正常範圍內（|z| < ${P.z_entry}），沒有訊號。`}
+    ${m.ok ? '' : '<span class="muted">這組沒有全部符合可交易條件，只能參考。</span>'}` + levelTable(a, b, m);
+  if (!window.echarts) { $('chart').innerHTML = '<p class="note">圖表元件載入失敗（需要網路連線）</p>'; return; }
+  chart = chart || echarts.init($('chart'));
+  const muted = css('--muted'), line = css('--line'), text = css('--text');
+  const band = (y, c, t) => ({yAxis: y, lineStyle:{color:c, type:'dashed', width:1}, label:{formatter:t, color:muted, fontSize:11}});
+  // 兩檔股價差很多（例如 1,500 元 vs 100 元），各畫一格、各用自己的實際股價刻度，不共用一條軸
+  const chg = (arr, i) => i > 0 && arr[i] != null && arr[i - 1] != null ? arr[i] / arr[i - 1] - 1 : null;
+  const tipRow = (c, s, arr, i) => `<span class="dot" style="background:${css(s)}"></span>${esc(nm(c))} <b>${price(arr[i])}</b> 元 <span style="color:${(chg(arr, i) ?? 0) >= 0 ? css('--up') : css('--down')}">${spct(chg(arr, i), 2)}</span>`;
+  const L = pairLevels(m), up = css('--up'), down = css('--down');
+  // y 軸範圍要包含進場和出場點位，線才看得到
+  const yPrice = (g, c, lv) => ({gridIndex:g, scale:true, name:`${nm(c)}（元）`, nameTextStyle:{color:muted, fontSize:11, align:'left'}, splitNumber:3,
+    min: v => Math.min(v.min, ...lv) * 0.99, max: v => Math.max(v.max, ...lv) * 1.01,
+    axisLabel:{color:muted, formatter: v => Math.round(v).toLocaleString()}, splitLine:{lineStyle:{color:css('--grid')}}});
+  const lvLine = (y, color, t) => ({yAxis:y, lineStyle:{color, type:'dashed', width:1.2}, label:{formatter:t, position:'insideEndTop', color, fontSize:11}});
+  const ev = pastSignals(z);
+  const pin = (arr, flip) => ({symbol:'pin', symbolSize:30, label:{formatter: p => p.name, color:'#fff', fontSize:11, fontWeight:700},
+    data: ev.map(e => {
+      const side = e.t === 'open' ? e.side * (flip ? -1 : 1) : 0;
+      const name = e.t === 'exit' ? '平' : e.t === 'stop' ? '損' : side > 0 ? '多' : '空';
+      return {name, coord:[e.i, arr[e.i]], itemStyle:{color: e.t === 'exit' ? '#6b7280' : e.t === 'stop' ? css('--warn') : side > 0 ? up : down}};
+    })});
+  chart.setOption({
+    animation:false, textStyle:{fontFamily:'"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif'},
+    legend:{top:4, right:76, textStyle:{color:text, fontSize:12}, data:[`${a} ${nm(a)}`, `${b} ${nm(b)}`]},
+    tooltip:{trigger:'axis', backgroundColor:css('--tip'), borderColor:line, textStyle:{color:text, fontSize:12},
+      formatter: ps => { const i = ps[0].dataIndex; return `${D.dates[i]}<br>${tipRow(a, '--s-a', ia, i)}<br>${tipRow(b, '--s-b', ib, i)}<br>價差 z ${zfmt(z[i])}`; }},
+    axisPointer:{link:[{xAxisIndex:'all'}]},
+    grid:[{left:64, right:76, top:34, height:'25%'}, {left:64, right:76, top:'38%', height:'25%'}, {left:64, right:76, top:'71%', height:'21%'}],
+    xAxis:[0,1,2].map(g => ({type:'category', gridIndex:g, data:D.dates, axisLabel:{show:g === 2, color:muted, formatter:md}, axisLine:{lineStyle:{color:line}}, axisTick:{show:false}})),
+    yAxis:[yPrice(0, a, [L.A(P.z_entry), L.A(-P.z_entry), L.A(0)]), yPrice(1, b, [L.B(P.z_entry), L.B(-P.z_entry), L.B(0)]),
+           {gridIndex:2, name:'價差 z', nameTextStyle:{color:muted, fontSize:11, align:'left'}, min: v => Math.min(-4.5, Math.floor(v.min)), max: v => Math.max(4.5, Math.ceil(v.max)), axisLabel:{color:muted}, splitLine:{show:false}}],
+    series:[
+      {name:`${a} ${nm(a)}`, type:'line', xAxisIndex:0, yAxisIndex:0, data:ia, showSymbol:false, lineStyle:{width:2, color:css('--s-a')}, itemStyle:{color:css('--s-a')},
+       markLine:{symbol:'none', silent:true, data:[
+         lvLine(L.A(P.z_entry), down, `空 ${nm(a)} ≥ ${price(L.A(P.z_entry))}`), lvLine(L.A(-P.z_entry), up, `多 ${nm(a)} ≤ ${price(L.A(-P.z_entry))}`),
+         lvLine(L.A(0), muted, `出場 ${price(L.A(0))}`)]},
+       markPoint: pin(ia, false)},
+      {name:`${b} ${nm(b)}`, type:'line', xAxisIndex:1, yAxisIndex:1, data:ib, showSymbol:false, lineStyle:{width:2, color:css('--s-b')}, itemStyle:{color:css('--s-b')},
+       markLine:{symbol:'none', silent:true, data:[
+         lvLine(L.B(P.z_entry), up, `多 ${nm(b)} ≤ ${price(L.B(P.z_entry))}`), lvLine(L.B(-P.z_entry), down, `空 ${nm(b)} ≥ ${price(L.B(-P.z_entry))}`),
+         lvLine(L.B(0), muted, `出場 ${price(L.B(0))}`)]},
+       markPoint: pin(ib, true)},
+      {name:'價差 z', type:'line', xAxisIndex:2, yAxisIndex:2, data:z, showSymbol:false, lineStyle:{width:1.5, color:css('--ink2')}, itemStyle:{color:css('--ink2')},
+       markLine:{symbol:'none', silent:true, data:[band(P.z_entry, css('--warn'), `+${P.z_entry} 空A多B`), band(-P.z_entry, css('--warn'), `−${P.z_entry} 多A空B`), band(0, muted, '0 出場'), band(P.z_stop, muted, `停損`), band(-P.z_stop, muted, `停損`)]}}
+    ]
+  }, true);
+}
+
+function matchRow(c, m){
+  const z = m.a === c ? m.z : -m.z;  // 從 c 的角度看：c 相對對方偏貴 = 正
+  const act = z >= P.z_entry ? `空 ${esc(nm(c))}、多 ${esc(nm(m.o))}` : z <= -P.z_entry ? `多 ${esc(nm(c))}、空 ${esc(nm(m.o))}` : '';
+  return `<tr class="click" data-a="${m.a}" data-b="${m.b}"><td class="l">${stockLink(m.o)}</td><td>${px(m.o)}</td><td>${m.corr.toFixed(2)}</td><td class="${m.adf <= P.adf ? '' : 'muted'}">${m.adf.toFixed(2)}</td>
+    <td>${m.hl == null ? '∞' : m.hl.toFixed(1)}</td><td>${m.beta.toFixed(2)}</td><td>${zfmt(z)}</td>
+    <td class="l">${m.ok ? '<span class="tag ok">可交易配對</span>' : m.adf <= P.adf ? '<span class="tag">共整合，但其他條件不符</span>' : '<span class="tag">只是相關</span>'}</td>
+    <td class="l">${act && m.ok ? `<span class="tag act">${act}</span>` : act ? `<span class="muted">${act}</span>` : ''}</td><td><a href="#" class="rlink" data-a="${c}" data-b="${m.o}">比值 →</a></td></tr>`;
+}
+
+function showMatches(c){
+  const list = D.matches[c];
+  $('mpanel').style.display = '';
+  $('mtitle').textContent = `跟 ${c} ${nm(c)}（收盤 ${px(c)} 元）最像的股票（${(D.stocks[c] || {}).industry || ''}）`;
+  if (!list || !list.length) { $('mtbl').innerHTML = `<tr><td class="l muted">同產業裡沒有符合成交額條件的股票</td></tr>`; return; }
+  $('mtbl').innerHTML = `<tr><th class="l">對象</th><th>收盤</th><th>相關係數</th><th>共整合 t</th><th>半衰期(天)</th><th>β</th><th>z（${esc(nm(c))} 相對貴 = 正）</th><th class="l">狀態</th><th class="l">訊號</th><th></th></tr>` +
+    list.map(m => matchRow(c, m)).join('');
+  const first = list.find(m => m.ok) || list[0];
+  showPair(first.a, first.b, first);
+}
+
+function findPair(a, b){
+  for (const src of [D.matches[a] || [], D.matches[b] || [], D.signals])
+    for (const m of src) if (m.a === a && m.b === b) return m;
+  return null;
+}
+
+function signals(){
+  const B = D.backtest;
+  $('ssub').innerHTML = `可交易配對中 |z| ≥ ${P.z_entry} 的 ${D.signals.length} 組，偏離越大越上面` +
+    (B.n && B.net <= 0 ? ` · <span class="warn">回測扣成本後每筆 ${spct(B.net, 2)}，請看下面的回測再決定要不要用</span>` : '');
+  $('stbl').innerHTML = `<tr><th class="l">產業</th><th class="l">A</th><th>A 收盤</th><th class="l">B</th><th>B 收盤</th><th>A 出場價<br><span class="muted">(B 不動)</span></th><th>A 停損價<br><span class="muted">(B 不動)</span></th><th>相關</th><th>共整合 t</th><th>半衰期</th><th>β</th><th>z</th><th class="l">規則做法</th><th></th></tr>` +
+    (D.signals.length ? D.signals.map(s => { const L = pairLevels(s); return `<tr class="click" data-a="${s.a}" data-b="${s.b}"><td class="l">${esc(s.industry)}</td><td class="l">${stockLink(s.a)}</td><td>${px(s.a)}</td><td class="l">${stockLink(s.b)}</td><td>${px(s.b)}</td>
+      <td>${price(L.A(0))}</td><td>${price(L.A(s.z > 0 ? P.z_stop : -P.z_stop))}</td>
+      <td>${s.corr.toFixed(2)}</td><td>${s.adf.toFixed(2)}</td><td>${s.hl.toFixed(1)}</td><td>${s.beta.toFixed(2)}</td><td class="warn">${zfmt(s.z)}</td>
+      <td class="l"><span class="tag act">${action(s.a, s.b, s.z)}</span> <span class="muted">1 : ${s.beta.toFixed(2)}</span></td><td><a href="#" class="rlink" data-a="${s.a}" data-b="${s.b}">比值 →</a></td></tr>`; }).join('')
+      : `<tr><td class="l muted" colspan="13">今天沒有符合條件的訊號</td></tr>`);
+}
+
+// ---------------------------------------------------------------- 任選兩檔：股價比值
+let rchart;
+function loadRatio(a, b){
+  $('ra').value = a; $('rb').value = b;
+  $('rform').requestSubmit();
+  $('ratiopanel').scrollIntoView({behavior:'smooth'});
+}
+$('rform').onsubmit = e => {
+  e.preventDefault();
+  const a = $('ra').value.trim(), b = $('rb').value.trim();
+  if (!a || !b) return;
+  $('rans').textContent = '計算中…（第一次查的股票要抓 60 天分點資料，大約 20–40 秒）';
+  fetch(`api/pair?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}&w=${$('rw').value}`).then(r => r.json())
+    .then(j => { if (j.ok) renderRatio(j); else $('rans').textContent = j.error; })
+    .catch(err => { $('rans').textContent = '計算失敗：' + err; });
+};
+
+function renderRatio(j){
+  const n = j.days.length, dev = j.dev[n - 1], A = esc(j.name_a), B = esc(j.name_b);
+  const dtxt = (code, nm) => { const d = j.disposal[code];
+    return `${nm}：現在 ${d.now ? `<b class="warn">處置中（${md(d.now.end)} 出關）</b>` : '沒有處置'}，${d.future ? `<b class="warn">已公告 ${md(d.future.start)}~${md(d.future.end)} 處置</b>` : '沒有公告新的處置'}`; };
+  $('rans').innerHTML = `比值 = ${A} 股價 ÷ ${B} 股價（${esc(j.ind_a)} ÷ ${esc(j.ind_b)}）。現在 <b>${j.cur.toFixed(2)}</b>，近 ${n} 天平均 <b>${j.avg.toFixed(2)}</b>，
+    偏差 <b class="${dev < 0 ? 'up' : 'down'}">${spct(dev)}</b>：${dev < 0 ? `${A} 相對 ${B} 偏便宜` : `${A} 相對 ${B} 偏貴`}。<br>
+    ${dtxt(j.a, A)}；${dtxt(j.b, B)}。<br>
+    <span class="warn">回測：「比值偏離平均就會回來」的做法，過去平均不賺（看下方回測），只能當參考。</span>`;
+  const t = (v, l, c='') => `<div class="tile"><div class="v ${c}">${v}</div><div class="l">${l}</div></div>`;
+  $('rtiles').innerHTML = t(pct(j.sim_px), `走勢相似度（近 ${n} 天股價相關）`) + t(j.sim_ret.toFixed(2), '每日漲跌相關') +
+    t(j.avg.toFixed(2), '股價平均比值') + t(j.cur.toFixed(2), '當前比值') + t(spct(dev), '偏差率', dev < 0 ? 'up' : 'down');
+  const m5 = (arr, i) => arr[i] == null ? '—' : spct(arr[i]);
+  const rows = [];
+  for (let i = n - 1; i >= Math.max(0, n - 20); i--) rows.push(i);
+  $('rtbl').innerHTML = `<tr><th class="l">日期</th><th>偏差率</th><th>股價比值</th><th>${A} 收盤</th><th>${B} 收盤</th><th>${A} 主5</th><th>${B} 主5</th></tr>` +
+    rows.map(i => `<tr><td class="l">${md(j.days[i])}</td><td class="${cls(j.dev[i])}">${spct(j.dev[i])}</td><td>${j.raw[i].toFixed(2)}</td>
+      <td>${price(j.close_a[i])}</td><td>${price(j.close_b[i])}</td><td class="${cls(j.main5_a[i])}">${m5(j.main5_a, i)}</td><td class="${cls(j.main5_b[i])}">${m5(j.main5_b, i)}</td></tr>`).join('') +
+    `<tr><td colspan="7" class="l muted" style="white-space:normal">主5 = 前 15 大分點買超減賣超，近 5 日加總 ÷ 近 5 日成交量（主力 5 日集中度）。比值和偏差用還原權息的價格算，除權息不會變成假的跳動；表上的股價比值是實際收盤價相除。</td></tr>`;
+  $('rchart').style.display = '';
+  if (!window.echarts) { $('rchart').innerHTML = '<p class="note">圖表元件載入失敗（需要網路連線）</p>'; return; }
+  rchart = rchart || echarts.init($('rchart'));
+  const muted = css('--muted'), line = css('--line'), text = css('--text');
+  const first = d => { const k = j.days.findIndex(x => x >= d); return k < 0 ? n - 1 : k; };
+  const last = d => { let k = -1; j.days.forEach((x, i) => { if (x <= d) k = i; }); return k < 0 ? 0 : k; };
+  const ca = 'rgba(57,135,229,.20)', cb = 'rgba(217,89,38,.20)';
+  const areas = (code, color, label) => j.disposal[code].periods.filter(p => p.end >= j.days[0] && p.start <= j.days[n - 1])
+    .map(p => [{xAxis: j.days[first(p.start)], itemStyle:{color}, name: label}, {xAxis: j.days[last(p.end)]}]);
+  const band = (k, lab) => ({yAxis: j.avg * (1 + k), lineStyle:{color:muted, type:'dashed', width:1}, label:{formatter: lab, color:muted, fontSize:11, position:'insideEndTop'}});
+  rchart.setOption({
+    animation:false, grid:{left:52, right:70, top:20, bottom:30},
+    tooltip:{trigger:'axis', backgroundColor:css('--tip'), borderColor:line, textStyle:{color:text, fontSize:12},
+      formatter: ps => { const i = ps[0].dataIndex; return `${j.days[i]}<br>比值 <b>${j.raw[i].toFixed(2)}</b>（偏差 ${spct(j.dev[i])}）<br>${A} ${price(j.close_a[i])}　${B} ${price(j.close_b[i])}<br>主5：${A} ${m5(j.main5_a, i)}　${B} ${m5(j.main5_b, i)}`; }},
+    xAxis:{type:'category', data:j.days, axisLabel:{color:muted, formatter:md}, axisLine:{lineStyle:{color:line}}, axisTick:{show:false}},
+    yAxis:{type:'value', scale:true, name:'股價比值', nameTextStyle:{color:muted, fontSize:11, align:'left'}, axisLabel:{color:muted}, splitLine:{lineStyle:{color:css('--grid')}},
+      min: v => Math.min(v.min, j.avg * 0.83), max: v => Math.max(v.max, j.avg * 1.17)},
+    series:[{name:'比值', type:'line', data:j.ratio, showSymbol:false, lineStyle:{width:2, color:css('--ink2')}, itemStyle:{color:css('--ink2')},
+      markLine:{symbol:'none', silent:true, data:[{yAxis:j.avg, lineStyle:{color:css('--warn'), type:'dashed', width:1.5}, label:{formatter:`平均 ${j.avg.toFixed(2)}`, color:css('--warn'), position:'insideEndTop'}},
+        band(0.15, '+15%'), band(-0.15, '−15%')]},
+      markArea:{silent:true, label:{color:muted, fontSize:10, position:'insideBottom'}, data:[...areas(j.a, ca, `${j.name_a}處置`), ...areas(j.b, cb, `${j.name_b}處置`)]}}]
+  }, true);
+  $('rlegend').innerHTML = `<span class="dot" style="background:rgba(57,135,229,.7)"></span>${A} 處置期　<span class="dot" style="background:rgba(217,89,38,.7)"></span>${B} 處置期　虛線：平均比值、±15%`;
+}
+
+function ratioBacktest(){
+  const R = D.ratio_bt || [];
+  if (!R.length) return;
+  const cost = 0.01;
+  $('rbtans').innerHTML = `隨機抽 4 萬組成交量夠的兩檔（可以跨族群），在「近 60 天走勢相似度 ≥ 90%」的時候，比值剛偏離 60 日平均超過門檻那天進場：
+    偏低就多 A 空 B、偏高就反過來，損益用「多 1 元、空 1 元」兩邊實際的漲跌相減。
+    <b>勝率略高於一半，但繼續偏離的那些虧得比較多，平均報酬是負的；扣掉一進一出約 1% 的成本就更虧。</b>
+    「偏離後比值往回走」的例子確實存在，但也有差不多一樣多的例子是繼續偏離。`;
+  $('rbt').innerHTML = `<tr><th class="l">偏離門檻</th><th>之後幾天</th><th>次數</th><th>平均（未扣成本）</th><th>勝率</th><th>扣 1% 成本</th></tr>` +
+    R.map(r => `<tr><td class="l">±${(r.th * 100).toFixed(0)}%</td><td>${r.h} 天</td><td>${r.n.toLocaleString()}</td><td class="${cls(r.avg)}">${spct(r.avg, 2)}</td><td>${pct(r.win)}</td><td class="${cls(r.avg - cost)}">${spct(r.avg - cost, 2)}</td></tr>`).join('');
+}
+
+function backtest(){
+  const B = D.backtest;
+  if (!B.n) { $('bans').textContent = '資料不夠，還沒有回測交易'; return; }
+  $('bsub').textContent = `${B.from_} ~ ${B.to} · 每 ${P.rebal} 天只用過去 ${P.lookback} 天重新選配對，之後 ${P.rebal} 天照規則交易`;
+  const stops = (B.by_reason['停損'] || {}).n || 0;
+  const verdict = B.net > 0 && B.win > 0.5 ? '過去這段期間有小幅正報酬，但扣成本後空間不大。'
+    : B.gross <= 0 ? `<span class="warn">連未扣成本都是虧的：價差偏離 ${P.z_entry} 個標準差之後，常常繼續擴大而不是回來（${B.n} 筆裡有 ${stops} 筆停損）。這套「偏離就反向做」的規則在這段期間不適用，下面的訊號只能當參考，不要照做。</span>`
+    : '<span class="warn">未扣成本是正的，但扣掉成本就虧了，訊號只適合當參考。</span>';
+  $('bans').innerHTML = `${B.n} 筆交易，扣成本後平均每筆 <b class="${cls(B.net)}">${spct(B.net, 2)}</b>（未扣 ${spct(B.gross, 2)}），勝率 <b>${pct(B.win)}</b>，平均持有 ${B.days.toFixed(1)} 天。
+    成本估計：單邊本金的 ${pct(P.cost, 1)}（兩次證交稅 0.3% + 手續費 + 融券費）。報酬以兩邊總投入計。<br><b>${verdict}</b>`;
+  const t = (v, l, c='') => `<div class="tile"><div class="v ${c}">${v}</div><div class="l">${l}</div></div>`;
+  $('btiles').innerHTML = t(B.n, '交易筆數') + t(spct(B.net, 2), '扣成本平均', cls(B.net)) + t(spct(B.med, 2), '中位數', cls(B.med)) +
+    t(pct(B.win), '勝率') + t(spct(B.p5), '最差 5%', cls(B.p5)) + t(B.days.toFixed(1) + ' 天', '平均持有');
+  $('breason').innerHTML = `<tr><th class="l">出場原因</th><th>筆數</th><th>扣成本平均</th></tr>` +
+    Object.entries(B.by_reason).map(([k, v]) => `<tr><td class="l">${k}</td><td>${v.n}</td><td class="${cls(v.net)}">${spct(v.net, 2)}</td></tr>`).join('');
+  $('bmonth').innerHTML = `<tr><th class="l">月份（出場）</th><th>筆數</th><th>扣成本平均</th><th>勝率</th></tr>` +
+    B.monthly.map(m => `<tr><td class="l">${m.month}</td><td>${m.n}</td><td class="${cls(m.net)}">${spct(m.net, 2)}</td><td>${pct(m.win)}</td></tr>`).join('');
+  $('btrades').innerHTML = `<tr><th class="l">進場</th><th class="l">出場</th><th class="l">A</th><th class="l">B</th><th class="l">方向</th><th>天數</th><th>扣成本</th><th class="l">原因</th></tr>` +
+    D.recent_trades.map(r => `<tr><td class="l">${r.open}</td><td class="l">${r.close}</td><td class="l">${lab(r.a)}</td><td class="l">${lab(r.b)}</td><td class="l">${r.side}</td><td>${r.days}</td><td class="${cls(r.net)}">${spct(r.net, 2)}</td><td class="l">${r.reason}</td></tr>`).join('');
+}
+
+document.addEventListener('click', e => {
+  const rl = e.target.closest('.rlink');
+  if (rl) { e.preventDefault(); e.stopPropagation(); loadRatio(rl.dataset.a, rl.dataset.b); return; }
+  const tr = e.target.closest('tr.click');
+  if (!tr) return;
+  const m = findPair(tr.dataset.a, tr.dataset.b);
+  if (m) { showPair(tr.dataset.a, tr.dataset.b, m); document.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); $('pairpanel').scrollIntoView({behavior:'smooth'}); }
+});
+$('find').onsubmit = e => {
+  e.preventDefault();
+  const v = $('q').value.trim();
+  const c = D.stocks[v] ? v : Object.keys(D.stocks).find(k => D.stocks[k].name.includes(v));
+  if (c && D.matches[c]) { showMatches(c); history.replaceState(null, '', '?q=' + c); }
+  else { $('mpanel').style.display = ''; $('mtitle').textContent = `找不到「${v}」`; $('mtbl').innerHTML = `<tr><td class="l muted">只收 20 日均成交額 ${P.min_amt/1e4} 萬以上、且同產業有其他符合條件股票的普通股</td></tr>`; }
+};
+window.addEventListener('resize', () => chart && chart.resize());
+
+how(); signals(); backtest(); ratioBacktest();
+const q0 = new URLSearchParams(location.search).get('q');
+if (q0) { $('q').value = q0; $('find').requestSubmit(); }
+else if (D.signals.length) { const s = D.signals[0]; showPair(s.a, s.b, findPair(s.a, s.b) || s); }
+else { const c = Object.keys(D.matches)[0]; if (c) showMatches(c); }
+</script>
+</body>
+</html>

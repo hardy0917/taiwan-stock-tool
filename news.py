@@ -13,10 +13,10 @@ NEWS_TTL = 900  # 15 分鐘
 _TITLE_SOURCE_RE = re.compile(r"\s*-\s*工商時報\s*$")
 
 
-def fetch_ctee_news(limit=30, keyword=None):
-    """回傳最近兩天工商時報新聞清單：[{title, link, pub_date, source}, ...]
+def fetch_ctee_news(limit=30, keyword=None, days=2):
+    """回傳最近 days 天（預設兩天）工商時報新聞清單：[{title, link, pub_date, source}, ...]
     keyword 可選，加了會一併帶入查詢字串（例如產業名稱），縮小範圍。"""
-    q = "site:ctee.com.tw when:2d"
+    q = f"site:ctee.com.tw when:{days}d"
     if keyword:
         q = f"{keyword} {q}"
     url = "https://news.google.com/rss/search?q=" + urllib.parse.quote(q) + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"

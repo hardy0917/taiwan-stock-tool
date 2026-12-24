@@ -16,6 +16,8 @@
   let priceChartRedraw = null; // 記住「用目前資料重畫一次」的函式，深色/淺色切換時呼叫
   let priceChartPoints = [];   // 目前這張圖完整抓回來的資料（不是只有目前可視區間），
                                 // 月/年按鈕靠這個算出要跳到哪個可視範圍，不用重新打API
+  let priceChartCandles = null;    // K線 series，費波納契線掛在它上面
+  let priceChartFibLines = [];
   let priceChartBollSeries = null; // {upper, lower}，布林開關用 visible 切換，不用整張重建
 
   function destroyPriceChart() {
@@ -23,6 +25,8 @@
     if (priceChart) { priceChart.remove(); priceChart = null; }
     priceChartPoints = [];
     priceChartBollSeries = null;
+    priceChartCandles = null;
+    priceChartFibLines = [];
   }
 
   // 月／年按鈕（或滑鼠滾輪的粗粒度切換）只是把「可視範圍」移到 priceChartPoints
@@ -109,6 +113,41 @@
     { key: "ma60", label: "季線（60日均線）", cssVar: "--ma60" },
   ];
 
+  // ---------- 費波納契回檔線 ----------
+  // 用目前選的區間（1月／3月…）裡的最高點和最低點當一個波段：低點在前算上漲波段（量回檔），
+  // 高點在前算下跌波段（量反彈）。全市場回測的結果是這些價位並不比旁邊的普通價位特別
+  // （見 radar/quant.py 的 fib_test 和「量化評估」），所以只當看圖的刻度，不拿來算分數。
+  const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+
+  function computeFib(points, months) {
+    const seg = points.slice(-Math.max(20, months * TRADING_DAYS_PER_MONTH));
+    if (seg.length < 5) return null;
+    let hi = 0, lo = 0;
+    seg.forEach((p, i) => { if (p.high >= seg[hi].high) hi = i; if (p.low <= seg[lo].low) lo = i; });
+    const high = seg[hi].high, low = seg[lo].low;
+    if (!(high > low) || hi === lo) return null;
+    const up = hi > lo;
+    return {
+      up, high, low, highDate: seg[hi].date, lowDate: seg[lo].date,
+      levels: FIB_LEVELS.map((r) => ({ r, price: up ? high - (high - low) * r : low + (high - low) * r })),
+    };
+  }
+
+  function drawFib() {
+    if (!priceChartCandles) return;
+    for (const line of priceChartFibLines) priceChartCandles.removePriceLine(line);
+    priceChartFibLines = [];
+    const fib = state.showFib ? computeFib(priceChartPoints, state.months) : null;
+    if (!fib) return;
+    for (const { r, price } of fib.levels) {
+      priceChartFibLines.push(priceChartCandles.createPriceLine({
+        price, color: cssVar("--fib"), lineWidth: 1, axisLabelVisible: true, title: `${(r * 100).toFixed(1)}`,
+        axisLabelColor: cssVar("--chip-bg"), axisLabelTextColor: cssVar("--text-secondary"), // 標籤用淡色，不要蓋過K棒
+        lineStyle: r === 0 || r === 1 ? LightweightCharts.LineStyle.Solid : LightweightCharts.LineStyle.Dotted,
+      }));
+    }
+  }
+
   function renderChartLegend() {
     const legend = $("#chartLegend");
     legend.innerHTML = "";
@@ -150,6 +189,22 @@
       sw.style.opacity = "0.85";
       const label = document.createElement("span");
       label.textContent = "布林通道（20,2）";
+      item.append(sw, label);
+      legend.appendChild(item);
+    }
+
+    if (state.showFib) {
+      const fib = computeFib(priceChartPoints, state.months);
+      const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
+      const item = document.createElement("div");
+      item.className = "item";
+      const sw = document.createElement("span");
+      sw.className = "swatch";
+      sw.style.background = "var(--fib)";
+      const label = document.createElement("span");
+      label.textContent = !fib ? "費波納契：這個區間畫不出波段"
+        : fib.up ? `費波納契回檔（${md(fib.lowDate)} 低 ${fmtNum(fib.low)} → ${md(fib.highDate)} 高 ${fmtNum(fib.high)}）`
+        : `費波納契反彈（${md(fib.highDate)} 高 ${fmtNum(fib.high)} → ${md(fib.lowDate)} 低 ${fmtNum(fib.low)}）`;
       item.append(sw, label);
       legend.appendChild(item);
     }
@@ -199,6 +254,8 @@
     candleSeries.setData(points.map((p) => ({
       time: toBusinessDay(p.date), open: p.open, high: p.high, low: p.low, close: p.close,
     })));
+    priceChartCandles = candleSeries;
+    drawFib();
 
     const volumeSeries = chart.addSeries(LightweightCharts.HistogramSeries, {
       priceScaleId: "", priceFormat: { type: "volume" },
@@ -316,9 +373,12 @@
     });
 
     // 容器寬度變動（例如視窗縮放）時跟著調整，lightweight-charts 不會自動感知 CSS resize
+    let drawnHidden = container.clientWidth === 0; // 畫圖時被別的彈窗蓋住：寬度是 0，月／年區間設不進去，露出來時再設一次
     const resizeObserver = new ResizeObserver((entries) => {
       const w = entries[0].contentRect.width;
-      if (w > 0) chart.applyOptions({ width: w });
+      if (w <= 0) return;
+      chart.applyOptions({ width: w });
+      if (drawnHidden) { drawnHidden = false; applyVisibleMonths(state.months); }
     });
     resizeObserver.observe(container);
     const originalRemove = chart.remove.bind(chart);
@@ -346,7 +406,6 @@
       const data = await res.json();
       const points = withMovingAverages(parseHistoryRows(data.rows || []));
 
-      renderChartLegend();
       if (points.length) {
         drawChart(points);
         renderAnalysisPanel(points, code);
@@ -355,6 +414,7 @@
         $("#chart").innerHTML = "";
         chartMeta.textContent = "查無歷史資料";
       }
+      renderChartLegend(); // 費波納契的圖例要用剛畫好的這批資料，所以放在畫圖之後
     } catch (err) {
       chartMeta.textContent = "載入失敗";
       console.error(err);
@@ -377,9 +437,9 @@
     try {
       const res = await fetch(`/api/index_history?key=${encodeURIComponent(key)}&months=${FETCH_ALL_MONTHS}`);
       const data = await res.json();
+      if (data.name) chartTitle.textContent = `${data.name} 走勢圖`; // 台指期的圖是用加權指數代替，名稱裡有註明
       const points = withMovingAverages(parseHistoryRows(data.rows || []));
 
-      renderChartLegend();
       if (points.length) {
         drawChart(points);
       } else {
@@ -387,6 +447,7 @@
         $("#chart").innerHTML = "";
         chartMeta.textContent = "查無歷史資料";
       }
+      renderChartLegend(); // 費波納契的圖例要用剛畫好的這批資料，所以放在畫圖之後
     } catch (err) {
       chartMeta.textContent = "載入失敗";
       console.error(err);
@@ -688,6 +749,7 @@
     // 才回頭重新載入一次。
     if (priceChart && priceChartPoints.length) {
       applyVisibleMonths(months);
+      if (state.showFib) { drawFib(); renderChartLegend(); } // 波段跟著選的區間換
     } else if (state.selectedIsIndex) {
       loadIndexChart(state.selectedIndexKey, state.selectedName);
     } else if (state.selectedCode) {
@@ -710,6 +772,13 @@
     $("#intradayBtn").classList.add("active");
     state.viewMode = "intraday";
     if (state.selectedCode) renderIntradayChart();
+  });
+
+  $("#fibToggle").addEventListener("change", (e) => {
+    state.showFib = e.target.checked;
+    if (state.viewMode !== "daily") return; // 分時走勢沒有波段可以量
+    drawFib();
+    renderChartLegend();
   });
 
   $("#bollingerToggle").addEventListener("change", (e) => {

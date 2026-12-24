@@ -1,0 +1,21 @@
+/* 蓋掉各頁範本自己的配色，改用主站 static/index.html 的色票（深色／淺色各一套） */
+:root {
+  color-scheme: dark;
+  --bg: #0d0d0d; --panel: #1a1a19; --panel2: #21211f; --line: #2c2c2a; --grid: #2c2c2a; --chip: #26261f;
+  --text: #ffffff; --muted: #a3a19a; --ink2: #c3c2b7; --link: #6aa9f0; --tip: #21211f;
+  --accent: #2a78d6; --accent-bg: #1d3a5c;
+  --up: #e66767; --up-bg: rgba(230,103,103,.14); --down: #1baf7a; --down-bg: rgba(27,175,122,.14); --warn: #f59e0b;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f9f9f7; --panel: #fcfcfb; --panel2: #f4f3f0; --line: #e1e0d9; --grid: #e9e8e2; --chip: #efeeea;
+  --text: #0b0b0b; --muted: #6b6963; --ink2: #45443f; --link: #1f62b3; --tip: #ffffff;
+  --accent: #2a78d6; --accent-bg: #d6e6f8;
+  --up: #d03b3b; --up-bg: rgba(208,59,59,.10); --down: #0a8a0a; --down-bg: rgba(12,163,12,.12); --warn: #a85f00;
+  --s-a: #2a78d6; --s-b: #c9501f; --s-foreign: #2a78d6; --s-dt: #c9501f; --s-swing: #6a5bd0; --s-other: #898781;
+  --ma5: #6b6963; --ma20: #9a6700; --ma60: #b83a68; --spark: #2a78d6;
+}
+a { color: var(--link); }
+.tag.ok { color: var(--link); }
+.ctl button.on { background: var(--accent-bg); border-color: var(--accent); }
+.tbl tr:hover td { background: var(--chip); }

@@ -16,6 +16,7 @@
 <style>
   :root {
     --surface-1:      #fcfcfb;
+    color-scheme: light;
     --page:           #f9f9f7;
     --text-primary:   #0b0b0b;
     --text-secondary: #52514e;
@@ -27,12 +28,14 @@
     --ma5:            #2a78d6;
     --ma20:           #4a3aa7;
     --ma60:           #eb6834;
+    --fib:            #9a6700;
     --up:             #d03b3b;
     --down:           #0ca30c;
     --chip-bg:        #f0efec;
   }
   :root[data-theme="dark"] {
     --surface-1:      #1a1a19;
+    color-scheme: dark;
     --page:           #0d0d0d;
     --text-primary:   #ffffff;
     --text-secondary: #c3c2b7;
@@ -44,6 +47,7 @@
     --ma5:            #3987e5;
     --ma20:           #9085e9;
     --ma60:           #d95926;
+    --fib:            #d9a441;
     --up:             #e66767;
     --down:           #1baf7a;
     --chip-bg:        #26261f;
@@ -51,6 +55,7 @@
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --surface-1:      #1a1a19;
+      color-scheme: dark;
       --page:           #0d0d0d;
       --text-primary:   #ffffff;
       --text-secondary: #c3c2b7;
@@ -62,6 +67,7 @@
       --ma5:            #3987e5;
       --ma20:           #9085e9;
       --ma60:           #d95926;
+      --fib:            #d9a441;
       --up:             #e66767;
       --down:           #1baf7a;
       --chip-bg:        #26261f;
@@ -83,28 +89,25 @@
   }
   h2::before { content: ""; width: 3px; height: 14px; border-radius: 2px; background: var(--series-1); display: inline-block; }
   header.top {
-    display: flex; align-items: baseline; justify-content: space-between;
-    margin-bottom: 20px; flex-wrap: wrap; gap: 8px;
+    position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+    background: var(--page); padding: 10px 0; margin: -10px 0 0;
+  }
+  .top-actions { display: flex; gap: 8px; }
+  .global-search { position: relative; margin-left: auto; flex: 1 1 130px; max-width: 230px; }
+  .global-search input { width: 100%; box-sizing: border-box; }
+  .global-search .autocomplete-list { left: 0; right: 0; max-height: 330px; }
+  .index-row {
+    display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px;
+    padding: 8px 0 12px; margin-bottom: 16px; border-bottom: 1px solid var(--gridline);
   }
   #lastUpdated { font-size: 12px; color: var(--text-muted); }
   #themeToggleBtn { padding: 6px 10px; font-size: 14px; line-height: 1; }
-  #indicesBar { flex-basis: 100%; display: flex; justify-content: flex-end; gap: 14px; flex-wrap: wrap; font-size: 12px; }
+  #indicesBar { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 12px; }
   #indicesBar .idx-item { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
   #indicesBar .idx-name { color: var(--text-muted); }
   #indicesBar .idx-price { font-weight: 600; font-variant-numeric: tabular-nums; }
   #indicesBar .idx-chg { font-variant-numeric: tabular-nums; }
-  .quick-nav {
-    position: sticky; top: 0; z-index: 50;
-    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
-    background: var(--page); padding: 12px 0; margin: 0 0 20px;
-    border-bottom: 1px solid var(--gridline);
-  }
-  .quick-nav button {
-    font-size: 12.5px; padding: 6px 12px; border-radius: 999px;
-    border-color: transparent; background: transparent; color: var(--text-secondary);
-  }
-  .quick-nav button:hover { background: var(--chip-bg); color: var(--text-primary); }
-  .quick-nav .quick-nav-sep { width: 1px; align-self: stretch; background: var(--border); margin: 4px 6px; }
   button {
     font-family: inherit; font-size: 13px; cursor: pointer;
     border: 1px solid var(--border); background: var(--surface-1);
@@ -117,6 +120,32 @@
   button.primary:hover { filter: brightness(1.08); background: var(--series-1); }
   button.ghost { border-color: transparent; background: transparent; color: var(--text-secondary); }
   button.ghost:hover { background: var(--chip-bg); color: var(--text-primary); }
+  /* 主選單：5 個分類，點開是下拉選單 */
+  .main-nav { display: flex; gap: 2px; }
+  .nav-group { position: relative; }
+  .nav-cat { border-color: transparent; background: transparent; color: var(--text-secondary); font-size: 14px; font-weight: 600; padding: 6px 11px; white-space: nowrap; }
+  .nav-cat::after { content: ""; display: inline-block; margin-left: 6px; vertical-align: 2px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; opacity: .55; }
+  .nav-cat:hover, .nav-cat[aria-expanded="true"] { background: var(--chip-bg); color: var(--text-primary); }
+  .nav-menu {
+    display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: 250px; padding: 6px;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+  }
+  .nav-cat[aria-expanded="true"] + .nav-menu { display: block; }
+  .nav-menu button { display: block; width: 100%; text-align: left; border-color: transparent; background: transparent; padding: 7px 10px; }
+  .nav-menu button:hover, .nav-menu button:focus-visible { background: var(--chip-bg); }
+  .nav-menu small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--text-muted); }
+  .nav-menu #navWatchItems { border-top: 1px solid var(--gridline); margin-top: 6px; padding-top: 6px; }
+  .nav-menu #navWatchItems button { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+  .nav-menu .note { margin: 0; padding: 4px 10px; font-size: 12px; color: var(--text-muted); }
+  @media (max-width: 760px) {
+    header.top { position: static; }
+    header.top h1 { order: 1; }
+    .top-actions { order: 2; margin-left: auto; }
+    .global-search { order: 3; flex: 1 0 100%; max-width: none; margin-left: 0; }
+    .main-nav { order: 4; width: 100%; position: relative; justify-content: space-between; }
+    .nav-group { position: static; }
+    .nav-menu { left: 0; right: 0; width: auto; }
+  }
   input[type=text], input[type=number], select {
     font-family: inherit; font-size: 13px; padding: 6px 10px;
     border: 1px solid var(--border); border-radius: 7px;
@@ -523,6 +552,20 @@
   }
   #modalOverlay .modal-close:hover { color: var(--text-primary); background: var(--chip-bg); }
   #modalOverlay .modal-body { padding: 16px 18px; overflow: auto; }
+  /* 籌碼雷達：整頁放在 iframe 裡，表格比較寬，彈窗跟著放大 */
+  #modalOverlay .modal-box:has(.radar-frame) { max-width: min(1320px, 96vw); height: 92vh; max-height: 92vh; }
+  #modalOverlay .modal-body:has(.radar-frame) { padding: 0; flex: 1; overflow: hidden; }
+  .radar-frame, .radar-frame iframe { width: 100%; height: 100%; }
+  .radar-frame iframe { border: 0; display: block; }
+  body.radar-off .radar-nav { display: none; }
+  /* 量化評估 */
+  .quant-modal .quant-meter { display: inline-block; vertical-align: middle; width: 90px; height: 8px; border-radius: 4px; background: var(--chip-bg); overflow: hidden; margin-right: 4px; }
+  .quant-modal .quant-meter > i { display: block; height: 100%; border-radius: 4px; background: var(--series-1); }
+  .quant-modal .quant-sub { font-size: 11px; color: var(--text-muted); }
+  .quant-modal td:first-child { min-width: 110px; }
+  .quant-modal th, .quant-modal td:nth-child(3) { white-space: nowrap; }
+  .quant-modal .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .quant-modal thead th { cursor: default; text-transform: none; }
 </style>
 </head>
 <body>
@@ -540,36 +583,70 @@
 
 <header class="top">
   <h1>台股分析工具</h1>
-  <div class="row">
-    <span id="lastUpdated"></span>
+  <nav class="main-nav" id="mainNav" aria-label="主選單">
+    <div class="nav-group">
+      <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-today">今日</button>
+      <div class="nav-menu" id="navMenu-today">
+        <button type="button" id="navDailyWatchlistBtn"><span>明日觀察清單</span><small>選股高分股＋處置股回檔</small></button>
+        <button type="button" id="navNewsBtn"><span>重要新聞</span><small>工商時報，經 Google 新聞彙整</small></button>
+      </div>
+    </div>
+    <div class="nav-group">
+      <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-stock">個股</button>
+      <div class="nav-menu" id="navMenu-stock">
+        <button type="button" id="navWatchlistBtn"><span>觀察清單</span><small>管理追蹤的股票、掃描做多訊號</small></button>
+        <div id="navWatchItems"></div>
+      </div>
+    </div>
+    <div class="nav-group">
+      <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-screen">選股</button>
+      <div class="nav-menu" id="navMenu-screen">
+        <button type="button" class="radar-nav" data-radar="strategy.html"><span>策略選股</span><small>籌碼＋技術面，附回測勝率</small></button>
+        <button type="button" id="navScreenerBtn"><span>選股篩選</span><small>拉回低接、財務體質</small></button>
+        <button type="button" id="navShortScreenerBtn"><span>放空篩選</span><small>脫離布林上軌、隔天進處置</small></button>
+        <button type="button" id="navReversalScreenerBtn"><span>高點反轉黑K</span><small>衝高後拉回、收長上影線</small></button>
+        <button type="button" id="navDispWatchBtn"><span>處置股回檔觀察</span><small>處置股跌回布林中線以下</small></button>
+        <button type="button" class="radar-nav" data-radar="pairs.html"><span>多空配對</span><small>同族群相似股票，一多一空</small></button>
+      </div>
+    </div>
+    <div class="nav-group">
+      <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-chips">籌碼</button>
+      <div class="nav-menu" id="navMenu-chips">
+        <button type="button" class="radar-nav" data-radar="index.html"><span>隔日沖分點</span><small>漲停股的分點進出、當沖觀察名單</small></button>
+        <button type="button" id="navInstitutionalScreenerBtn"><span>法人買超</span><small>法人、投信連續買超</small></button>
+      </div>
+    </div>
+    <div class="nav-group">
+      <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-market">市場</button>
+      <div class="nav-menu" id="navMenu-market">
+        <button type="button" id="navMarketBtn"><span>市場總覽</span><small>全市場個股收盤資料</small></button>
+        <button type="button" id="navSectorBtn"><span>產業資金流向</span><small>各產業的成交值與漲跌</small></button>
+        <button type="button" class="radar-nav" data-radar="sectors.html"><span>族群強度</span><small>產業強弱排行、近 20 天輪動</small></button>
+        <button type="button" class="radar-nav" data-radar="bottom.html"><span>抄底雷達</span><small>相似行情之後上漲的比例</small></button>
+        <button type="button" id="navUsdJpyBtn"><span>美元/日圓</span><small>匯率走勢圖</small></button>
+        <button type="button" id="navUsdTwdBtn"><span>美元/台幣</span><small>匯率走勢圖</small></button>
+      </div>
+    </div>
+  </nav>
+  <div class="global-search">
+    <input type="text" id="globalSearch" placeholder="搜尋代號或名稱" title="按 / 可以直接跳到搜尋框" aria-label="搜尋股票代號或名稱" autocomplete="off">
+    <div id="globalSearchList" class="autocomplete-list"></div>
+  </div>
+  <div class="top-actions">
     <button id="themeToggleBtn" title="切換深／淺色介面" aria-label="切換深／淺色介面">🌙</button>
     <button id="refreshBtn">重新整理</button>
   </div>
-  <div id="indicesBar"></div>
 </header>
 
-<nav class="quick-nav" id="quickNav">
-  <button type="button" id="navDailyWatchlistBtn">📋 明日觀察清單</button>
-  <button type="button" id="navWatchlistBtn">觀察清單</button>
-  <button type="button" id="navScreenerBtn">選股篩選</button>
-  <button type="button" id="navShortScreenerBtn">放空篩選</button>
-  <button type="button" id="navReversalScreenerBtn">高點反轉黑K</button>
-  <button type="button" id="navInstitutionalScreenerBtn">法人買超</button>
-  <span class="quick-nav-sep"></span>
-  <button type="button" id="navUsdJpyBtn">美元/日圓</button>
-  <button type="button" id="navUsdTwdBtn">美元/台幣</button>
-  <span class="quick-nav-sep"></span>
-  <button type="button" id="navSectorBtn">產業資金流向</button>
-  <button type="button" id="navMarketBtn">市場總覽</button>
-  <button type="button" id="navDispWatchBtn">處置股回檔觀察</button>
-  <span class="quick-nav-sep"></span>
-  <button type="button" id="navNewsBtn">📰 重要新聞</button>
-</nav>
+<div class="index-row">
+  <div id="indicesBar"></div>
+  <span id="lastUpdated"></span>
+</div>
 
 <section class="card" id="homeTreemapCard">
   <div class="row between" style="margin-bottom:8px">
-    <h2 style="margin:0">產業資金流向（今日）</h2>
-    <span style="font-size:11px; color:var(--text-muted)">面積＝成交值・顏色＝漲跌幅・點格子看該產業成分股（詳細版按上面「產業資金流向」）</span>
+    <h2 style="margin:0">產業資金流向<span class="sector-date"></span></h2>
+    <span style="font-size:11px; color:var(--text-muted)">面積＝成交值・顏色＝漲跌幅・點格子看該產業成分股（詳細版在「市場 → 產業資金流向」）</span>
   </div>
   <div id="homeTreemapStatus" class="empty">載入中…</div>
   <div id="homeTreemapLegend" class="treemap-legend"></div>
@@ -578,7 +655,7 @@
 
 <section class="card" id="dailyWatchlistCard" style="display:none">
   <div class="row between" style="margin-bottom:4px">
-    <h2 style="margin:0">📋 明日觀察清單</h2>
+    <h2 style="margin:0">明日觀察清單</h2>
     <button id="genDailyWatchlistBtn" class="primary">產生清單</button>
   </div>
   <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 10px; line-height:1.6">
@@ -641,12 +718,18 @@
       <input type="checkbox" id="bollingerToggle">
       布林通道（20,2）
     </label>
+    <label class="chart-tools-check" title="用目前選的區間的最高點和最低點，標出 23.6%～78.6% 的回檔（或反彈）價位">
+      <input type="checkbox" id="fibToggle">
+      費波納契線
+    </label>
     <span class="chart-tools-sep"></span>
     <button id="intradayPatternBtn" class="ghost" type="button">📊 日內模式分析</button>
     <button id="patternAnalysisBtn" class="ghost" type="button">🕯️ K棒型態分析</button>
     <button id="backtestBtn" class="ghost" type="button">📈 策略回測</button>
     <button id="fundamentalsBtn" class="ghost" type="button">💰 基本面分析</button>
     <button id="chipsBtn" class="ghost" type="button">🧮 籌碼分析</button>
+    <button id="quantBtn" class="ghost radar-nav" type="button">🧪 量化評估</button>
+    <button id="branchChipsBtn" class="ghost radar-nav" type="button">🏦 分點籌碼</button>
   </div>
   <div id="chartWrap">
     <div id="chart"></div>
@@ -658,19 +741,19 @@
 
 <section class="card" style="display:none">
   <div class="row between" style="margin-bottom:4px">
-    <h2 style="margin:0">產業資金流向（今日）</h2>
+    <h2 style="margin:0">產業資金流向</h2>
     <button id="toggleSectorBtn" class="primary">展開查看</button>
   </div>
   <div id="sectorFlowContent" style="display:none">
     <div class="row" style="gap:8px; margin: 4px 0 10px">
       <button id="sectorViewTreemapBtn" class="active" type="button">🔥 熱力圖</button>
-      <button id="sectorViewTodayBtn" type="button">今日排行</button>
+      <button id="sectorViewTodayBtn" type="button">單日排行</button>
       <button id="sectorViewHeatmapBtn" type="button">20日趨勢</button>
       <button id="refreshSectorBtn" style="margin-left:auto">重新整理</button>
     </div>
     <div id="sectorTreemapView">
       <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 10px">
-        每一格是一個產業：<strong>面積＝今日成交值</strong>（越大代表資金越集中在這個產業），<strong>顏色＝今日成交值加權漲跌幅</strong>（紅漲綠跌，深淺代表幅度大小）。點格子可直接帶入下方選股的產業別篩選。
+        <span class="sector-date"></span>每一格是一個產業：<strong>面積＝成交值</strong>（越大代表資金越集中在這個產業），<strong>顏色＝成交值加權漲跌幅</strong>（紅漲綠跌，深淺代表幅度大小）。點格子可直接帶入下方選股的產業別篩選。
       </p>
       <div id="sectorTreemapStatus" class="empty">載入中…</div>
       <div id="sectorTreemapLegend" class="treemap-legend"></div>
@@ -678,7 +761,7 @@
     </div>
     <div id="sectorTodayView" style="display:none">
       <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 10px">
-        以「成交值加權漲跌幅」代表資金集中流入／流出的方向：數值越高代表資金越往該產業集中，越低代表資金流出該產業。點列可直接帶入下方選股的產業別篩選。
+        <span class="sector-date"></span>以「成交值加權漲跌幅」代表資金集中流入／流出的方向：數值越高代表資金越往該產業集中，越低代表資金流出該產業。點列可直接帶入下方選股的產業別篩選。
       </p>
       <div id="sectorFlowStatus" class="empty">載入中…</div>
       <div style="overflow-x:auto">
@@ -830,7 +913,7 @@
     大戶人數是否增加，各符合一項 +1 分（滿分7）；若不是靠「處置回檔低接」入選卻意外中處置，倒扣3分，注意股倒扣1分；
     「出貨風險」倒扣2分，「籌碼營收背離」倒扣2分，結果依評分高到低、再依布林位階低到高排序。
     <strong>進場參考價</strong>是布林通道下軌本身（拉回低接的技術面觀察位）。<strong>籌碼傾向</strong>是用近5／20日「上漲日成交量－下跌日成交量」
-    推算的近似代理指標，不是真正的券商分點主力進出（那需要付費資料）。<strong>大戶人數</strong>來自集保股權分散表（>1,000張），每週五更新，
+    推算的近似代理指標，不是真正的券商分點主力進出（要看分點，請用走勢圖上的「🏦 分點籌碼」）。<strong>大戶人數</strong>來自集保股權分散表（>1,000張），每週五更新，
     需要累積兩週資料才看得到增減；<strong>大戶人數低於5人時不列入評分</strong>（樣本太小，變化%沒有統計意義，表格會標「樣本少」）。
     <strong>籌碼營收背離</strong>：近20日籌碼明顯偏多但營收年增卻明顯衰退，代表買盤可能是題材面而非基本面撐起來的，視為警訊不加分。
     以上全部是用已知公開資料計算的客觀統計，<strong>不是預測明天走勢，也不是投資建議</strong>，請自行判斷風險。
@@ -898,7 +981,8 @@
     <strong>放空風險比作多更高，請務必先讀完再用：</strong>
     (1) 放空理論上虧損無上限（股價上漲沒有天花板），跟作多「最多賠光本金」不一樣，部位大小跟停損紀律要更嚴格。
     (2) 台股現股放空、融券放空都有法規限制（例如「平盤下不得放空」），這份清單只是統計篩選結果，<strong>不代表當下一定能夠成交或有券可以放空</strong>，實際下單以券商回報為準。
-    (3) 處置公告後股價不一定會跌，也可能軋空；處置期間撮合方式改變（人工管制、每筆委託收足全額價金），流動性會瞬間變差，進出場都更困難。
+    (3) <strong>回測是賠的</strong>：照這個條件放空、抱 10 天，2022 年到現在平均每筆賠將近 5%，同一批股票反而比較常續漲，詳見「選股 → 策略選股」。
+    (4) 處置公告後股價不一定會跌，也可能軋空；處置期間撮合方式改變（人工管制、每筆委託收足全額價金），流動性會瞬間變差，進出場都更困難。
   </p>
   <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 8px; line-height:1.6">
     邏輯：從證交所公告的處置股名單裡，找出<strong>下一個交易日就要開始被列為處置股</strong>的股票（用公告裡的處置期間起始日判斷），
@@ -1109,7 +1193,7 @@
 </section>
 
 <footer>
-  資料來源：台灣證券交易所（TWSE OpenAPI / MIS 即時揭示）、集中保管結算所（集保股權分散表）。即時報價依證交所延遲規則提供，僅供參考，非投資建議。<br>
+  資料來源：台灣證券交易所（TWSE OpenAPI / MIS 即時揭示）、集中保管結算所（集保股權分散表）；籌碼雷達另外使用櫃買中心每日行情，以及券商網站「主力進出」頁的前 15 大買賣超分點。即時報價依證交所延遲規則提供，僅供參考，非投資建議。<br>
   選股結果為程式依公開資料計算之估算指標（月線＝20日均線，乖離／趨勢／營收／EPS／籌碼／大戶人數皆取自公開資訊），非投資建議，請自行判斷風險；處置股／注意股標記僅反映查詢當下證交所公告。
 </footer>
 
