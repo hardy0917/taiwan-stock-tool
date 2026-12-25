@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>台股分析工具</title>
+<meta name="description" content="在自己電腦上執行的台股分析工具。每個選股方法都用過去的資料測過，賺的賠的都列出來。">
+<meta property="og:title" content="台股分析工具">
+<meta property="og:description" content="每個選股方法都用過去的資料測過，賺的賠的都列出來。">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230d7a56' d='M0 16h16v16H0z'/%3E%3Cpath fill='%23c9302c' d='M16 0h16v16H16z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121212);--soft:light-dark(#f1f1ef,#1c1c1b);--ink:light-dark(#141414,#f3f3f1);--mute:light-dark(#5c5b57,#aeada7);--line:light-dark(#d9d8d3,#353532);
+--up:light-dark(#c9302c,#b52b28);--down:light-dark(#0d7a56,#0b6a4b);--upt:light-dark(#c9302c,#f07f7a);--downt:light-dark(#0b7050,#3cc08f)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "IBM Plex Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.25;margin:0;font-weight:900;text-wrap:balance}
+h1{font-size:clamp(31px,4.6vw,52px);line-height:1.18}
+h2{font-size:clamp(26px,3.2vw,38px)}
+h3{font-size:clamp(21px,2.1vw,26px)}
+p{margin:0;text-wrap:pretty}
+a{color:inherit;text-underline-offset:3px}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--upt);outline-offset:3px}
+.band{padding:clamp(48px,6vw,88px) max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+.lead{max-width:40em;margin-top:14px;font-size:17px;color:var(--mute)}
+.up{color:var(--upt)}.down{color:var(--downt)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:0 max(5vw,16px)}
+nav .in{display:flex;align-items:center;gap:clamp(14px,2vw,28px);height:56px}
+nav b{margin-right:auto;font-weight:900;white-space:nowrap}
+nav a{text-decoration:none;white-space:nowrap;font-size:15px;padding:12px 0}
+nav a:hover{text-decoration:underline}
+.top{padding:clamp(32px,4vw,56px) max(5vw,16px) clamp(24px,3vw,36px)}
+.top .in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px 56px;align-items:end}
+.top .lead{margin-top:0}
+.act{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:700;border:2px solid var(--ink)}
+.btn.o{background:none;color:var(--ink)}
+.btn:hover{opacity:.85}
+/* 主圖：零軸兩邊，右上紅＝賺、左下綠＝賠 */
+.map{display:grid;grid-template-columns:1fr 1fr}
+.map>div{padding-block:18px}
+.map h2{font-size:17px;font-weight:700;margin-bottom:8px}
+.nm{padding-left:max(5vw,16px);padding-right:18px;text-align:right}
+.map .neg.nm{padding:18px max(5vw,16px) 18px 18px;text-align:left}
+.fu{background:var(--up);color:#fff}.fd{background:var(--down);color:#fff}
+.fu h2{padding-left:18px}.fd h2{padding-right:18px;text-align:right}
+.row{height:38px;display:flex;align-items:center;position:relative}
+.nm .row{justify-content:flex-end;gap:10px;font-weight:500;line-height:1.3}
+.map .neg.nm .row{justify-content:flex-start;flex-direction:row-reverse;justify-content:flex-end}
+.row small{font-size:13px;color:var(--mute);font-weight:400;white-space:nowrap}
+.rg{position:absolute;height:4px;background:#fff9;top:17px}
+.dot{position:absolute;width:12px;height:12px;border-radius:50%;background:#fff;top:13px;margin-left:-6px}
+.vl{position:absolute;white-space:nowrap;font-weight:700;font-size:15px;top:6px}
+.cap{font-size:14px;color:var(--mute);padding-top:16px;padding-bottom:0}
+.cap .in{max-width:1240px}
+/* 三個方法 */
+.m{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px clamp(28px,5vw,72px);padding-top:clamp(36px,4vw,56px);margin-top:clamp(36px,4vw,56px);border-top:2px solid var(--ink)}
+.m svg{display:block;width:100%;height:auto;background:var(--soft)}
+.m .note{font-size:13px;color:var(--mute);margin-top:6px}
+.m ol{margin:16px 0 0;padding-left:1.3em}.m li{margin:5px 0}
+.big{display:flex;flex-wrap:wrap;gap:6px 32px;margin:18px 0 6px}
+.big div{line-height:1.3}.big b{display:block;font-size:34px;font-weight:700}
+.big span{font-size:14px;color:var(--mute)}
+.bars{margin-top:20px}
+.bars h4{margin:0 0 6px;font-size:15px}
+.b{display:grid;grid-template-columns:9.4em minmax(0,1fr);gap:2px 12px;align-items:center;font-size:14px;margin:12px 0}
+.b>span{grid-row:span 2;line-height:1.4}
+.b i{display:flex;align-items:center;gap:8px;height:22px;font-style:normal;white-space:nowrap}
+.b i::before{content:"";width:calc(var(--w)*.62);height:100%;background:var(--c,var(--up));flex:none}
+.b i.r{--c:light-dark(#b9b8b2,#5d5c58)}.b i.l{--c:var(--down)}
+.w{margin-top:16px;padding:12px 16px;background:var(--soft);font-size:15px}
+/* 停用 */
+.off{background:var(--down);color:#fff}
+.off .lead{color:#fffd}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px clamp(24px,4vw,56px);margin-top:36px}
+.off .n{font-size:clamp(36px,4.4vw,54px);font-weight:700;line-height:1.1;margin:10px 0 6px}
+.how{background:var(--soft)}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px clamp(28px,5vw,72px);margin-top:32px}
+dl{margin:0}dt{font-weight:700;margin-top:18px}dt:first-child{margin-top:0}dd{margin:2px 0 0;color:var(--mute)}
+.g2 h3{margin-bottom:14px}
+/* 功能：照工具的選單排 */
+.menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:28px 24px;margin-top:32px}
+.menu h3{font-size:20px;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+.menu p{margin-top:12px;line-height:1.45;font-weight:700}
+.menu small{display:block;font-size:14px;font-weight:400;color:var(--mute);line-height:1.5}
+.go{background:light-dark(#141414,#1c1c1b);color:#f3f3f1}
+.go .lead,.go dd,.go .s{color:#b9b8b2}
+.go pre{margin:10px 0 0;padding:14px 16px;background:#000;overflow-x:auto;font:14px/1.8 ui-monospace,Consolas,monospace}
+.go .btn{background:#f3f3f1;color:#141414;border-color:#f3f3f1}
+.go .s{font-size:15px;margin-top:10px}
+footer{font-size:14px;color:var(--mute)}
+footer.band{padding-block:36px 48px}
+footer p+p{margin-top:10px}
+@media(max-width:900px){.top .in,.m,.g2{grid-template-columns:minmax(0,1fr)}.menu{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){nav a:not(.k){display:none}.b{grid-template-columns:7.6em minmax(0,1fr)}.b i::before{width:calc(var(--w)*.55)}}
+@media(max-width:860px){.map{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.nm{padding-right:10px}.map .neg.nm{padding-left:10px}.row{height:54px}.nm .row,.map .neg.nm .row{flex-direction:column-reverse;justify-content:center;gap:0;align-items:flex-end;font-size:15px}.map .neg.nm .row{align-items:flex-start}
+.rg{top:14px}.dot{top:10px}.vl{top:24px;font-size:14px}.fu .vl{left:18px!important}.fd .vl{right:18px!important}.fu h2{padding-left:18px}}
+@media(max-width:400px){.menu{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav><div class="in"><b>台股分析工具</b><a href="#rules">選股規則</a><a href="#how">怎麼測的</a><a href="#features">功能</a><a class="k" href="#install">安裝</a><a class="k" href="https://github.com/hardy0917/taiwan-stock-tool">GitHub</a></div></nav>
+<main>
+<header class="top"><div class="in">
+  <h1>選股方法先測過，賺的賠的都列出來</h1>
+  <div><p class="lead">一個在自己電腦上執行的台股分析工具。用過去幾年的資料測每一套規則，會賺的留下，會賠的停用，或只拿來參考。</p>
+  <div class="act"><a class="btn" href="#install">安裝方式</a><a class="btn o" href="#rules">看選股規則</a></div></div>
+</div></header>
+<section aria-label="各方法平均每筆報酬">
+  <div class="map"><div class="nm"><h2>平均賺錢的方法</h2><div class="row"><small>使用中</small><span>處置股一多一空</span></div><div class="row"><small>使用中</small><span>處置前強勢股</span></div><div class="row"><small>證據還不夠</small><span>超跌反彈（日 K）</span></div><div class="row"><small>使用中</small><span>處置股做多</span></div><div class="row"><small>使用中</small><span>營收強勢股</span></div><div class="row"><small>證據還不夠</small><span>順勢突破（日 K）</span></div><div class="row"><small>沒通過，只觀察</small><span>投信認養股拉回</span></div><div class="row"><small>證據還不夠</small><span>順勢突破（60 分 K）</span></div></div><div class="fu"><h2>平均每筆賺多少</h2><div class="row"><span class="rg" style="left:calc(35.2% + 12px);width:20.7%"></span><span class="dot" style="left:calc(35.2% + 12px)"></span><span class="dot" style="left:calc(56.0% + 12px)"></span><span class="dot" style="left:calc(42.1% + 12px)"></span><span class="vl" style="left:calc(56.0% + 26px)">+2.8～4.5%</span></div><div class="row"><span class="rg" style="left:calc(24.8% + 12px);width:35.8%"></span><span class="dot" style="left:calc(24.8% + 12px)"></span><span class="dot" style="left:calc(60.6% + 12px)"></span><span class="vl" style="left:calc(60.6% + 26px)">+2.0～4.8%</span></div><div class="row"><span class="rg" style="left:calc(29.5% + 12px);width:25.6%"></span><span class="dot" style="left:calc(55.1% + 12px)"></span><span class="dot" style="left:calc(29.5% + 12px)"></span><span class="vl" style="left:calc(55.1% + 26px)">+2.4～4.4%</span></div><div class="row"><span class="rg" style="left:calc(24.1% + 12px);width:17.8%"></span><span class="dot" style="left:calc(24.1% + 12px)"></span><span class="dot" style="left:calc(40.9% + 12px)"></span><span class="dot" style="left:calc(41.9% + 12px)"></span><span class="vl" style="left:calc(41.9% + 26px)">+1.9～3.4%</span></div><div class="row"><span class="rg" style="left:calc(18.9% + 12px);width:15.6%"></span><span class="dot" style="left:calc(24.3% + 12px)"></span><span class="dot" style="left:calc(18.9% + 12px)"></span><span class="dot" style="left:calc(34.4% + 12px)"></span><span class="vl" style="left:calc(34.4% + 26px)">+1.5～2.8%</span></div><div class="row"><span class="rg" style="left:calc(14.0% + 12px);width:3.6%"></span><span class="dot" style="left:calc(14.0% + 12px)"></span><span class="dot" style="left:calc(17.6% + 12px)"></span><span class="vl" style="left:calc(17.6% + 26px)">+1.1～1.4%</span></div><div class="row"><span class="rg" style="left:calc(2.5% + 12px);width:17.2%"></span><span class="dot" style="left:calc(2.5% + 12px)"></span><span class="dot" style="left:calc(19.6% + 12px)"></span><span class="vl" style="left:calc(19.6% + 26px)">+0.2～1.6%</span></div><div class="row"><span class="rg" style="left:calc(0.8% + 12px);width:9.4%"></span><span class="dot" style="left:calc(0.8% + 12px)"></span><span class="dot" style="left:calc(10.1% + 12px)"></span><span class="vl" style="left:calc(10.1% + 26px)">+0.1～0.8%</span></div></div><div class="fd"><h2>平均每筆賠多少</h2><div class="row"><span class="rg" style="right:calc(3.7% + 12px);width:5.6%"></span><span class="dot" style="right:calc(3.7% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(7.5% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(9.3% + 12px);margin:0 -6px 0 0"></span><span class="vl" style="right:calc(9.3% + 26px)">−0.3～0.7%</span></div><div class="row"><span class="rg" style="right:calc(7.0% + 12px);width:1.1%"></span><span class="dot" style="right:calc(8.1% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(7.0% + 12px);margin:0 -6px 0 0"></span><span class="vl" style="right:calc(8.1% + 26px)">−0.6～0.7%</span></div><div class="row"><span class="rg" style="right:calc(7.6% + 12px);width:0.1%"></span><span class="dot" style="right:calc(7.6% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(7.7% + 12px);margin:0 -6px 0 0"></span><span class="vl" style="right:calc(7.7% + 26px)">−0.6%</span></div><div class="row"><span class="rg" style="right:calc(9.9% + 12px);width:0.7%"></span><span class="dot" style="right:calc(9.9% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(10.6% + 12px);margin:0 -6px 0 0"></span><span class="vl" style="right:calc(10.6% + 26px)">−0.8～0.9%</span></div><div class="row"><span class="rg" style="right:calc(7.7% + 12px);width:6.9%"></span><span class="dot" style="right:calc(7.7% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(14.6% + 12px);margin:0 -6px 0 0"></span><span class="vl" style="right:calc(14.6% + 26px)">−0.6～1.2%</span></div><div class="row"><span class="rg" style="right:calc(14.8% + 12px);width:10.8%"></span><span class="dot" style="right:calc(14.8% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(25.5% + 12px);margin:0 -6px 0 0"></span><span class="vl" style="right:calc(25.5% + 26px)">−1.2～2.0%</span></div><div class="row"><span class="rg" style="right:calc(47.6% + 12px);width:22.6%"></span><span class="dot" style="right:calc(47.6% + 12px);margin:0 -6px 0 0"></span><span class="dot" style="right:calc(70.3% + 12px);margin:0 -6px 0 0"></span><span class="vl" style="right:calc(70.3% + 26px)">−3.8～5.6%</span></div></div><div class="nm neg"><h2>平均賠錢的方法</h2><div class="row"><small>停用</small><span>多空配對（舊版）</span></div><div class="row"><small>不單獨使用</small><span>開盤突破（5 分 K）</span></div><div class="row"><small>只用來篩選</small><span>法人買超</span></div><div class="row"><small>只用來篩選</small><span>選股篩選</span></div><div class="row"><small>停用</small><span>高點反轉黑 K 放空</span></div><div class="row"><small>只提醒避開</small><span>轉弱跌破放空（日 K）</span></div><div class="row"><small>停用</small><span>放空篩選</span></div></div></div>
+  <div class="band cap"><div class="in">每個點是一段測試期間的平均每筆報酬，已扣手續費和證交稅，放空沒有算借券費。各方法抱的天數不同，不能直接相加或換算成年報酬。60 分 K 放空和 5 分 K 放空也測過，都沒有通過。</div></div>
+</section>
+
+<section class="band" id="rules"><div class="in">
+  <h2>目前主要用的三個方法</h2>
+  <p class="lead">都是收盤後看條件，隔天開盤才進場。圖是畫出來的示意，不是真實股票。</p>
+
+  <article class="m"><div>
+    <svg viewBox="0 0 360 330" role="img" aria-label="處置股做多的示意圖：處置第 1、2 天觀察，第 3 天開盤買，漲 10% 或最後一天賣出"><rect x="180" y="0" width="168" height="330" fill="var(--ink)" opacity=".07"/><text x="263" y="24" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="700">處置期間</text><path d="M251 62.0H352" stroke="var(--upt)" stroke-width="1.6" stroke-dasharray="5 4"/><text x="352" y="55" text-anchor="end" fill="var(--upt)" font-size="13" font-weight="700">賺 10% 就賣</text><path stroke="var(--upt)" stroke-width="1.6" d="M30.0 206.0V224.8"/><rect x="22.5" y="209.8" width="15" height="11.2" fill="var(--upt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M63.3 183.5V209.8"/><rect x="55.8" y="187.2" width="15" height="22.5" fill="var(--upt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M96.6 153.5V187.2"/><rect x="89.1" y="157.2" width="15" height="26.2" fill="var(--upt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M129.9 116.0V157.2"/><rect x="122.4" y="119.8" width="15" height="33.8" fill="var(--upt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M163.2 78.5V119.8"/><rect x="155.7" y="86.0" width="15" height="26.2" fill="var(--upt)"/><path stroke="var(--downt)" stroke-width="1.6" d="M196.5 78.5V108.5"/><rect x="189.0" y="89.8" width="15" height="11.2" fill="var(--downt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M229.8 89.8V112.2"/><rect x="222.3" y="97.2" width="15" height="3.8" fill="var(--upt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M263.1 78.5V101.0"/><rect x="255.6" y="82.2" width="15" height="11.2" fill="var(--upt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M296.4 63.5V89.8"/><rect x="288.9" y="71.0" width="15" height="11.2" fill="var(--upt)"/><path stroke="var(--upt)" stroke-width="1.6" d="M329.7 56.0V78.5"/><rect x="322.2" y="63.5" width="15" height="3.8" fill="var(--upt)"/><rect x="22.5" y="282" width="15" height="18" fill="var(--mute)" opacity=".55"/><rect x="55.8" y="272" width="15" height="28" fill="var(--mute)" opacity=".55"/><rect x="89.1" y="262" width="15" height="38" fill="var(--mute)" opacity=".55"/><rect x="122.4" y="250" width="15" height="50" fill="var(--mute)" opacity=".55"/><rect x="155.7" y="242" width="15" height="58" fill="var(--mute)" opacity=".55"/><rect x="189.0" y="270" width="15" height="30" fill="var(--mute)" opacity=".55"/><rect x="222.3" y="283" width="15" height="17" fill="var(--mute)" opacity=".55"/><rect x="255.6" y="280" width="15" height="20" fill="var(--mute)" opacity=".55"/><rect x="288.9" y="278" width="15" height="22" fill="var(--mute)" opacity=".55"/><rect x="322.2" y="276" width="15" height="24" fill="var(--mute)" opacity=".55"/><path d="M263.1 124v-14m-5 5l5-6 5 6" fill="none" stroke="var(--ink)" stroke-width="2.4"/><text x="263" y="140" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="700">開盤買</text><text x="18" y="101.0" text-anchor="start" fill="var(--ink)" font-size="13" font-weight="500">短期漲太多，</text><text x="18" y="119.0" text-anchor="start" fill="var(--ink)" font-size="13" font-weight="500">被列入處置</text><text x="213" y="232" text-anchor="middle" fill="var(--mute)" font-size="13" font-weight="500">量縮</text><text x="196" y="319" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="500">第1天</text><text x="230" y="319" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="500">第2天</text><text x="263" y="319" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="500">第3天</text><text x="296" y="319" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="500">第4天</text><text x="330" y="319" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="500">第5天</text><text x="18" y="319" text-anchor="start" fill="var(--mute)" font-size="13" font-weight="500">成交量</text></svg>
+    <p class="note">示意圖。處置股是短期漲跌太劇烈，被交易所限制交易方式的股票。</p>
+  </div><div>
+    <h3>處置股做多</h3>
+    <ol><li>股票被處置後，先看兩個交易日。</li><li>這兩天漲不到 5%，第 2 天的量又低於 20 日均量，第 3 天開盤買。</li><li>賺 10% 就賣；沒碰到，處置最後一天收盤前賣。</li></ol>
+    <div class="big"><div><b>64～68%</b><span>三段期間的勝率</span></div><div><b class="up">+1.9～3.4%</b><span>平均每筆</span></div><div><b class="down">−39%</b><span>最慘一筆</span></div></div><div class="bars"><h4>勝率，跟同一天隨便買一檔比</h4><div class="b"><span>2022～2025/6<br>475 筆</span><i style="--w:64%">這套規則 64%</i><i class="r" style="--w:43%">隨便買 43%</i></div><div class="b"><span>2018～2021<br>425 筆</span><i style="--w:68%">這套規則 68%</i><i class="r" style="--w:47%">隨便買 47%</i></div><div class="b"><span>2025/7～2026/12<br>674 筆</span><i style="--w:67%">這套規則 67%</i><i class="r" style="--w:48%">隨便買 48%</i></div></div>
+    <p class="w">沒有停損，單筆可能賠三成以上。2026/08/10 處置改制、多半縮成 5 天之後，146 筆的勝率是 58%，平均 +1.1%，比以前弱。2022 年行情差，平均只有 +0.2%。</p>
+  </div></article>
+
+  <article class="m"><div>
+    <svg viewBox="0 0 360 270" role="img" aria-label="一多一空的示意圖：大盤下跌時，處置股小漲，同產業最弱的股票下跌，兩者的差距就是獲利"><path d="M24 150L49 146L74 152L99 143L124 139L149 144L174 135L199 131L224 136L249 128L249 206L224 199L199 191L174 178L149 180L124 172L99 160L74 163L49 155L24 150Z" fill="var(--up)" opacity=".16"/><path d="M24 96L49 100L74 106L99 105L124 113L149 118L174 117L199 126L224 131L249 137" transform="translate(0 -62)" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="4 4"/><text x="256" y="79" text-anchor="start" fill="var(--mute)" font-size="13" font-weight="500">大盤</text><path d="M24 150L49 146L74 152L99 143L124 139L149 144L174 135L199 131L224 136L249 128" fill="none" stroke="var(--upt)" stroke-width="3.5"/><path d="M24 150L49 155L74 163L99 160L124 172L149 180L174 178L199 191L224 199L249 206" fill="none" stroke="var(--downt)" stroke-width="3.5"/><text x="256" y="126" text-anchor="start" fill="var(--upt)" font-size="13" font-weight="700">買進：</text><text x="256" y="143" text-anchor="start" fill="var(--upt)" font-size="13" font-weight="700">處置股</text><text x="256" y="206" text-anchor="start" fill="var(--downt)" font-size="13" font-weight="700">放空：同產業</text><text x="256" y="223" text-anchor="start" fill="var(--downt)" font-size="13" font-weight="700">裡最弱的</text><text x="200" y="168" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="700">差距＝獲利</text><text x="24" y="250" text-anchor="start" fill="var(--ink)" font-size="13" font-weight="500">進場</text><text x="249" y="250" text-anchor="middle" fill="var(--ink)" font-size="13" font-weight="500">處置最後一天出場</text><path d="M24 228v8M249 228v8M24 232H249" stroke="var(--ink)" stroke-width="1.6"/></svg>
+    <p class="note">示意圖。大盤跌的時候，放空那邊賺的可以補買進那邊賠的。</p>
+  </div><div>
+    <h3>處置股一多一空</h3>
+    <ol><li>買進：符合上面條件的處置股。</li><li>放空：同產業裡走勢最像的 10 檔中，最近 20 天最弱的一檔。</li><li>兩邊金額一樣，處置最後一天一起出場。</li></ol>
+    <div class="big"><div><b>59～64%</b><span>三段期間的勝率</span></div><div><b class="up">+2.8～4.5%</b><span>平均每筆</span></div><div><b class="down">−48%</b><span>最慘一筆</span></div></div><div class="bars"><h4>抱著的期間，大盤漲跌時平均賺多少</h4><div class="b"><span>大盤跌超過 3%</span><i class="" style="--w:13%">一多一空 +1.3%</i><i class="l" style="--w:53%">只買進 −5.3%</i></div><div class="b"><span>大盤跌 0～3%</span><i class="" style="--w:23%">一多一空 +2.3%</i><i class="r" style="--w:12%">只買進 +1.2%</i></div><div class="b"><span>大盤上漲</span><i class="" style="--w:45%">一多一空 +4.5%</i><i class="r" style="--w:76%">只買進 +7.6%</i></div></div>
+    <p class="w">大盤漲的時候會少賺。放空那一檔要能融券，實際能不能空以券商為準；兩邊都沒有停損，最慘一組賠將近一半。</p>
+  </div></article>
+
+  <article class="m"><div>
+    <svg viewBox="0 0 360 330" role="img" aria-label="營收強勢股的示意圖：股價在一年高點附近，月營收創 12 個月新高"><rect x="0" y="0" width="360" height="62" fill="var(--up)"/><text x="90" y="26" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">大盤</text><text x="90" y="46" text-anchor="middle" fill="#fff" font-size="13" font-weight="500">在季線上</text><text x="270" y="26" text-anchor="middle" fill="#fff" font-size="13" font-weight="700">外資台指期</text><text x="270" y="46" text-anchor="middle" fill="#fff" font-size="13" font-weight="500">部位偏多</text><rect x="20" y="104" width="320" height="15" fill="var(--up)" opacity=".22"/><text x="20" y="97" text-anchor="start" fill="var(--upt)" font-size="13" font-weight="700">離一年高點 3% 內</text><path d="M20 200L40 192L60 197L80 183L100 188L120 172L140 176L160 158L180 163L200 146L220 150L240 134L260 140L280 127L300 118L320 122L340 113" fill="none" stroke="var(--ink)" stroke-width="3"/><circle cx="340" cy="113" r="6" fill="var(--upt)"/><rect x="20" y="270" width="19" height="30" fill="var(--mute)" opacity="0.5"/><rect x="47" y="266" width="19" height="34" fill="var(--mute)" opacity="0.5"/><rect x="74" y="269" width="19" height="31" fill="var(--mute)" opacity="0.5"/><rect x="101" y="262" width="19" height="38" fill="var(--mute)" opacity="0.5"/><rect x="128" y="264" width="19" height="36" fill="var(--mute)" opacity="0.5"/><rect x="155" y="259" width="19" height="41" fill="var(--mute)" opacity="0.5"/><rect x="182" y="261" width="19" height="39" fill="var(--mute)" opacity="0.5"/><rect x="209" y="255" width="19" height="45" fill="var(--mute)" opacity="0.5"/><rect x="236" y="257" width="19" height="43" fill="var(--mute)" opacity="0.5"/><rect x="263" y="250" width="19" height="50" fill="var(--mute)" opacity="0.5"/><rect x="290" y="252" width="19" height="48" fill="var(--mute)" opacity="0.5"/><rect x="317" y="236" width="19" height="64" fill="var(--upt)" opacity="1"/><text x="340" y="226" text-anchor="end" fill="var(--upt)" font-size="13" font-weight="700">月營收創新高</text><text x="20" y="319" text-anchor="start" fill="var(--mute)" font-size="13" font-weight="500">近 12 個月營收</text></svg>
+    <p class="note">示意圖。四個條件要同時成立才進場。</p>
+  </div><div>
+    <h3>營收強勢股做多</h3>
+    <ol><li>大盤在季線上，外資台指期的未平倉部位也在近 60 天的上半部。</li><li>月營收創 12 個月新高，年增超過 20%，股價離一年高點不到 3%。</li><li>賺 10% 賣，賠 15% 停損，最多抱 40 個交易日。</li></ol>
+    <div class="big"><div><b>64～71%</b><span>三段期間的勝率</span></div><div><b class="up">+1.5～2.8%</b><span>平均每筆</span></div><div><b class="down">−29%</b><span>最慘一筆</span></div></div><div class="bars"><h4>勝率，跟同一天隨便買一檔比</h4><div class="b"><span>2022～2025/6<br>595 筆</span><i style="--w:67%">這套規則 67%</i><i class="r" style="--w:59%">隨便買 59%</i></div><div class="b"><span>2018～2021<br>522 筆</span><i style="--w:64%">這套規則 64%</i><i class="r" style="--w:55%">隨便買 55%</i></div><div class="b"><span>2025/7～2026/12<br>345 筆</span><i style="--w:71%">這套規則 71%</i><i class="r" style="--w:57%">隨便買 57%</i></div></div>
+    <p class="w">三個方法裡證據最弱的一個：2018～2021 那段贏隨便買的幅度，在統計上不夠明顯。</p>
+  </div></article>
+</div></section>
+
+<section class="band off"><div class="in">
+  <h2>測過會賠，所以停用</h2>
+  <p class="lead">這三個方法原本就在工具裡。測完發現會賠，選單上標了「已停用」，名單也不再自動跑出來。</p>
+  <div class="g3"><div><h3>放空篩選</h3><p class="n">−3.8～5.6%</p><p>平均每筆。股票漲到布林通道上軌之上，在進處置前放空。勝率只有 41～43%，這種股票反而常常繼續漲。</p></div><div><h3>高點反轉黑 K</h3><p class="n">−0.6～1.2%</p><p>平均每筆。衝高後收長上影線的黑 K，隔天放空。勝率 51～52%，跟隨便放空一檔差不多。</p></div><div><h3>多空配對（舊版）</h3><p class="n">−0.3～0.7%</p><p>平均每筆。等兩檔股票的價差縮小。勝率只有 38～39%，扣掉成本後三段期間都賠。</p></div></div>
+</div></section>
+
+<section class="band how" id="how"><div class="in">
+  <h2>怎麼測，還有哪些不能信</h2>
+  <div class="g2"><div><h3>測試方法</h3><dl>
+    <dt>找規則和驗證用不同的期間</dt><dd>三個主要方法用 2022～2025/6 找規則，再拿 2018～2021 和 2025/7 以後的資料驗證。</dd>
+    <dt>跟「隨便買」比</dt><dd>同一天隨便買一檔，用一樣的賣法。贏過它才算有用，不是只看勝率。</dd>
+    <dt>用全部上市櫃股票</dt><dd>只排除成交太少的，不挑現在熱門的股票來測，那樣成績會虛高。</dd>
+    <dt>買不到的不算</dt><dd>隔天開盤就接近漲停的，當作買不到，不放進成績。</dd>
+  </dl></div><div><h3>已知的限制</h3><dl><dt>過去有效，不代表以後有效</dt><dd>規則是從很多組合裡挑出來的，實際成績可能比測試差。</dd><dt>成績會稍微偏好</dt><dd>歷史資料裡沒有已經下市的股票。</dd><dt>最近這段行情不好做</dt><dd>「今日進場訊號」在 2026/9/24～12/23 往回算 903 筆，平均每筆賠 7.3%，同期隨便買賠 5.5%。</dd><dt>成交會有落差</dt><dd>用隔天開盤價計算，實際買到的價格不一定一樣。</dd></dl></div></div>
+</div></section>
+
+<section class="band" id="features"><div class="in">
+  <h2>裡面有什麼</h2>
+  <p class="lead">照工具的選單排。點任何一檔股票，都能打開日 K、60 分 K、5 分 K 的走勢圖，上面標出進場、停損和出場的位置。</p>
+  <div class="menu"><div><h3>今日</h3><p>今日進場訊號<small>每天收盤後掃全市場</small></p><p>明日觀察清單<small>整理隔天要看的股票</small></p><p>重點新聞<small>濾掉廣告和重複的消息</small></p></div><div><h3>個股</h3><p>走勢圖<small>日 K、60 分 K、5 分 K 和均線</small></p><p>進出場位置<small>進場、停損、出場標在圖上</small></p><p>分點籌碼<small>哪些券商分點在買賣</small></p><p>量化評估<small>和全市場比動能、風險</small></p></div><div><h3>選股</h3><p>策略選股<small>上面三個方法的每日名單</small></p><p>選股篩選<small>用趨勢、營收、本益比縮小範圍</small></p><p>處置股回檔<small>處置股跌回月線以下</small></p></div><div><h3>籌碼</h3><p>隔日沖分點<small>漲停股是誰買的，隔天可能賣</small></p><p>法人買超<small>外資、投信連續買進的股票</small></p><p>大戶持股<small>千張大戶每週增減</small></p></div><div><h3>市場</h3><p>大盤底部訊號<small>止跌到反攻走到第幾步</small></p><p>產業資金流向<small>會動的泡泡圖，看資金往哪走</small></p><p>族群強度<small>各產業強弱排行</small></p><p>抄底雷達<small>相似行情之後的漲跌</small></p></div></div>
+</div></section>
+
+<section class="band go" id="install"><div class="in">
+  <h2>安裝到自己的電腦</h2>
+  <p class="lead">工具只在你的電腦上跑，不用註冊，也不用付費資料或 API 金鑰。這個網站只有介紹，沒有即時股價和個股名單。</p>
+  <div class="g2"><div><h3>完整版</h3>
+    <p class="s">需要 Python（在 3.11 測試過）和 Git。Windows、macOS、Linux 都可以用。</p>
+<pre>git clone https://github.com/hardy0917/taiwan-stock-tool.git
+cd taiwan-stock-tool
+python -m pip install -r radar/requirements.txt
+python server.py</pre>
+    <p class="s">接著用瀏覽器打開 http://localhost:8787。第一次用策略選股，要先到「籌碼 → 隔日沖分點」準備資料，大約 1 小時；之後每天更新只要幾分鐘。</p>
+    <div class="act"><a class="btn" href="https://github.com/hardy0917/taiwan-stock-tool">到 GitHub 看原始碼</a></div>
+  </div><div><h3>Windows 免安裝版</h3>
+    <p class="s">解壓縮後點兩下就能開，不用裝 Python。這是 2026/9/25 的舊版，沒有策略選股、今日進場訊號和籌碼雷達，要用請裝完整版。</p>
+    <div class="act"><a class="btn" href="https://github.com/hardy0917/taiwan-stock-tool/releases">下載免安裝版</a></div>
+    <h3 style="margin-top:36px">使用前要知道</h3>
+    <p class="s">資料由你的電腦直接向證交所、櫃買中心、Yahoo 等網站讀取，僅供個人使用。要轉載或拿去商業使用，請先看各網站的使用條款。</p>
+  </div></div>
+</div></section>
+</main>
+<footer class="band"><div class="in">
+  <p>這個工具和網站只整理過去的統計，不是投資建議，也不保證以後一樣。買賣前請自己判斷，盈虧自負。</p>
+  <p>跟證交所、櫃買中心、期交所、Yahoo 和各券商都沒有合作或隸屬關係。成績統計到 2026/12/24。</p>
+</div></footer>
+</body>
+</html>
