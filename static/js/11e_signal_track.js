@@ -93,6 +93,12 @@
     }
 
     box.append(make("h4", null, "分規則看"), trackRules(g.rules, d.rules));
+    const split = g.rules.find((r) => r.split);
+    if (split) {
+      const unknown = split.n - split.split.reduce((a, x) => a + x.n, 0);
+      box.appendChild(make("p", "sig-note", "「0050 條件」是訊號那天在 0050 低點爆量後 20 個交易日內。這裡只是把成績分開算，名單沒有用它篩選。"
+        + (unknown ? `有 ${fmtNum(unknown, 0)} 筆還沒有 0050 資料，稍後會補上。` : "")));
+    }
     box.appendChild(make("h4", null, "每一筆"));
     const isOpen = (p) => p.state === "open" || p.state === "wait";
     const list = g.picks.filter((p) => trackFilter === "all" || (trackFilter === "open") === isOpen(p));
@@ -151,8 +157,12 @@
   function trackRules(rules, tested) {
     const wrap = make("div", "scroll-x"), table = make("table", "sig-stats"), tb = make("tbody");
     table.innerHTML = "<thead><tr><th>規則</th><th>筆數</th><th>已出場</th><th>出場後賺錢比例</th><th>平均每筆</th><th>同期隨便買</th><th>回測平均</th></tr></thead>";
-    for (const r of rules) {
-      const tr = make("tr"), old = Object.values(tested || {}).find((x) => x.name === r.name)?.b;
+    const lines = rules.flatMap((r) => {
+      const t = Object.values(tested || {}).find((x) => x.name === r.name);
+      return [{ ...r, old: t?.b }, ...(r.split || []).map((x) => ({ ...x, sub: true, name: x.e50 ? "符合 0050 條件" : "不符合 0050 條件", old: t?.e50?.[x.e50 ? "yes" : "no"].b }))];
+    });
+    for (const r of lines) {
+      const tr = make("tr", r.sub ? "sub" : ""), { old } = r;
       tr.append(make("td", null, r.name), make("td", null, fmtNum(r.n, 0)), make("td", null, fmtNum(r.done, 0)), make("td", null, r.win == null ? "—" : `${r.win}%`),
         make("td", directionClass(r.avg), r.avg == null ? "—" : signed(r.avg, 1)), make("td", directionClass(r.base), r.base == null ? "—" : signed(r.base, 1)),
         make("td", directionClass(old?.avg), old ? signed(old.avg, 1) : "—"));
@@ -173,6 +183,7 @@
       open.append(make("b", null, p.name), make("span", "muted", p.code));
       open.addEventListener("click", (e) => { e.stopPropagation(); selectStock(p.code, p.name, true); });
       name.appendChild(open);
+      e50Tag(name, p.e50);
       if (p.late) name.appendChild(tagChip("補記", "那天網站沒開，隔天開盤後才補上的"));
       const result = { wait: "等開盤進場", nofill: "鎖漲停買不到", open: p.why ? "明天開盤出場" : "進行中" }[p.state] || `${scanDay(p.exit_date)} ${p.why}`;
       tr.append(name, make("td", null, p.rule), make("td", null, scanDay(p.date)), make("td", null, p.entry == null ? "—" : fmtNum(p.entry)),

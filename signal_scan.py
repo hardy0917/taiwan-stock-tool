@@ -23,6 +23,7 @@ RESULT_FILE = daily_store.DATA_DIR / "result.json"
 MIN_AMOUNT = 5e7       # 跟 signal_backtest.MIN_AMOUNT["1d"] 一樣
 RECENT_BARS = 5        # 「最近進場、還在進行」往回看幾個交易日
 CHECK_EVERY = 900      # 每 15 分鐘看一次有沒有新的收盤資料
+REBOUND = next(r["name"] for r in sg.RULES["1d"] if r["id"] == "rebound")
 VERSION = 1            # 規則或輸出格式改了就加一，舊結果會重算
 
 _state = {"status": "preparing", "message": "", "result": None}
@@ -202,6 +203,22 @@ def start():
     except (OSError, ValueError):
         pass
     threading.Thread(target=_loop, daemon=True, name="signal_scan").start()
+
+
+def add_e50(scan, surge):
+    """超跌反彈的股票標上「訊號出現時，是不是在 0050 低點爆量後 20 天內」。只是標示，不影響名單。
+    surge：market_bottom 算好的結果；標示看的是訊號那天，也就是進場日的前一個交易日。"""
+    windows = (surge or {}).get("windows") or []
+    at = {w[0]: i for i, w in enumerate(windows)}
+    for r in scan.get("new", []) + scan.get("recent", []):
+        if r["rule"] != REBOUND:
+            continue
+        day = scan["date"] if r["group"] == "new" else time.strftime("%Y-%m-%d", time.gmtime(r["since"]))
+        i = at.get(day, -1) - (r["group"] != "new")
+        r["e50"] = windows[i][1] if i >= 0 else None
+    if scan.get("date") in at:
+        _, ok, last, ago = windows[at[scan["date"]]]
+        scan["e50"] = {"ok": ok, "last": last, "ago": ago, "days": surge["window_days"]}
 
 
 def get_scan():

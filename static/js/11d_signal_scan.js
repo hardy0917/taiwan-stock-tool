@@ -51,6 +51,7 @@
       open.addEventListener("click", (e) => { e.stopPropagation(); selectStock(r.code, r.name, true); });
       name.appendChild(open);
       if (r.limit_up) name.appendChild(tagChip("漲停", "隔天可能一開盤就買不到，或開很高"));
+      e50Tag(name, r.e50);
       if (r.disposed) name.appendChild(tagChip("處置股", "交易有限制，撮合時間拉長"));
       if (r.state === "exit") name.appendChild(tagChip("要出場", "已經觸發出場條件，下一個交易日開盤是規則的出場點"));
       tr.append(name, make("td", null, r.industry.replace(/(工)?業$/, "")), make("td", null, fmtNum(r.close)), make("td", directionClass(r.chg), signed(r.chg, 2)));
@@ -92,6 +93,28 @@
     return el;
   }
 
+  // 超跌反彈的標示：訊號那天是不是在 0050 低點爆量後 20 個交易日內。只是標示，沒有拿來篩選
+  function e50Tag(cell, ok) {
+    if (ok !== true && ok !== false) return;
+    const el = tagChip(ok ? "0050 符合" : "0050 不符合", `訊號出現那天，${ok ? "" : "不"}在 0050 低點爆量後 20 個交易日內`);
+    el.classList.add(ok ? "on" : "off");
+    cell.appendChild(el);
+  }
+
+  function e50Line(d, stat) {
+    const e = d.e50, p = make("p", "scan-verdict");
+    p.append(make("span", `verdict ${e.ok ? "good" : ""}`, `0050 條件：${e.ok ? "符合" : e.ok === false ? "不符合" : "還不知道"}`),
+      document.createTextNode(e.last
+        ? `上次 0050 低點爆量是 ${scanDay(e.last)}，${e.ago ? `到 ${scanDay(d.date)} 過了 ${e.ago} 個交易日` : "就是這一天"}，${e.days} 天內才算符合。`
+        : "最近沒有出現 0050 低點爆量。"));
+    const bt = stat?.e50, mine = d.track?.past?.rules.find((r) => r.name === stat?.name)?.split?.find((x) => x.e50);
+    let text = "";
+    if (bt?.yes.b && bt.no.b) text += `回測裡，符合時平均每筆 ${signed(bt.yes.b.avg, 1)}，不符合是 ${signed(bt.no.b.avg, 1)}。`;
+    if (mine?.n >= 30) text += `${mine.avg < 0 ? "但" : ""}最近 ${d.track.past.days} 個交易日的名單，符合的 ${fmtNum(mine.n, 0)} 筆平均${mine.avg < 0 ? "也是" : "是"} ${signed(mine.avg, 1)}。`;
+    p.appendChild(document.createTextNode(`${text}這只是標示，名單沒有用它篩選。`));
+    return p;
+  }
+
   function renderScanModal() {
     const root = $("#scanBody"), d = scanData, box = make("div");
     root.innerHTML = "";
@@ -129,6 +152,8 @@
         box.appendChild(p);
       }
     }
+
+    if (rule === "rebound" && d.e50) box.appendChild(e50Line(d, stat));
 
     // 同一天的訊號常常擠在同一個產業，看起來很多檔，其實是同一個賭注
     const all = [...d.new, ...d.recent], count = {};

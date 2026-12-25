@@ -24,6 +24,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+import market_bottom
 import signals as sg
 from app_core import atomic_write_json, fetch_json
 
@@ -94,7 +95,7 @@ def load(cache, code, tf):
 
 
 def run_stock(args):
-    """一檔股票、所有週期、所有規則 → [(週期, 規則, 是不是對照組, 進場時間, 報酬, 抱幾根), …]"""
+    """一檔股票、所有週期、所有規則 → [(週期, 規則, 是不是對照組, 進場時間, 報酬, 抱幾根, 代號, 訊號時間), …]"""
     cache, code = args
     out, daily = [], load(cache, code, "1d")
     if not daily or len(daily["c"]) < 300:
@@ -125,7 +126,7 @@ def run_stock(args):
                 for t in sg.simulate(s, ind, {rule["id"]: f}, [rule], flat_same_day=tf == "5m"):
                     if t["exit"] is not None:
                         g = rule["side"] * (t["exit_px"] / t["px"] - 1) - sg.TIMEFRAMES[tf]["cost"]
-                        out.append((tf, rule["id"], is_ctrl, s["t"][t["entry"]], g, t["exit"] - t["entry"] + 1, code))
+                        out.append((tf, rule["id"], is_ctrl, s["t"][t["entry"]], g, t["exit"] - t["entry"] + 1, code, s["t"][t["sig"]]))
     return out
 
 
@@ -169,6 +170,7 @@ def main():
     with ProcessPoolExecutor() as pool:
         rows = [r for part in pool.map(run_stock, [(str(cache), c) for c in codes], chunksize=4) for r in part]
     fmt = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t))
+    windows = market_bottom.get_surge_windows()
     out = {"generated": time.strftime("%Y-%m-%d"), "rules": {}}
     for tf, rules in sg.RULES.items():
         mine = [r for r in rows if r[0] == tf]
@@ -176,12 +178,18 @@ def main():
         split = SPLIT_1D if tf == "1d" else times[int(len(times) * 0.6)]
         out["rules"][tf] = {}
         for rule in rules:
-            part = {}
+            part, split_e50 = {}, {"yes": {}, "no": {}}
             for name, test in (("a", lambda t: t < split), ("b", lambda t: t >= split)):
                 sel = [r for r in mine if r[1] == rule["id"] and test(r[3])]
                 part[name] = summarize([r for r in sel if not r[2]], [r for r in sel if r[2]], tf)
+                for key, want in (("yes", True), ("no", False)):  # 訊號那天是不是在 0050 低點爆量後 20 天內，只給超跌反彈分組參考
+                    if (tf, rule["id"]) == ("1d", "rebound"):
+                        g = [r for r in sel if windows.get(fmt(r[7]), (None,))[0] is want]
+                        split_e50[key][name] = summarize([r for r in g if not r[2]], [r for r in g if r[2]], tf)
             v = verdict(part["a"], part["b"])
             out["rules"][tf][rule["id"]] = {"name": rule["name"], "side": rule["side"], **part, "verdict": v}
+            if split_e50["yes"]:
+                out["rules"][tf][rule["id"]]["e50"] = split_e50
             print(tf, rule["id"], v, "\n   前段", part["a"], "\n   後段", part["b"])
         out["rules"][tf]["_range"] = [fmt(times[0]), fmt(split), fmt(times[-1])]
         out["rules"][tf]["_stocks"] = len({r[6] for r in mine if not r[2]})
