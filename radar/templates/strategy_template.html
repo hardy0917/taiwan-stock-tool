@@ -39,7 +39,18 @@ details>summary{cursor:pointer;color:var(--link);padding:6px 0}
 .miss{color:var(--muted)}
 .news{white-space:normal!important;text-align:left!important}
 .news a{display:block;color:var(--link);text-decoration:none;padding:2px 0} .news a:hover{text-decoration:underline}
-@media (max-width:640px){.wrap{padding:10px}.rules{grid-template-columns:1fr}.tbl th,.tbl td{padding:6px 7px}}
+.today{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.today a{display:block;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 14px;color:var(--ink2);text-decoration:none}
+.today a:hover{border-color:var(--accent)}
+.today b{display:block;font-size:15px;color:var(--text);margin:1px 0 2px}
+.today span{color:var(--muted);font-size:12.5px}
+.sect{font-size:17px;margin:26px 0 0}
+.gate{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:8px 0;align-items:baseline}
+.st{display:inline-block;border-radius:4px;padding:1px 7px;font-size:12.5px;border:1px solid var(--line);color:var(--ink2)}
+.st.buy{background:var(--accent);border-color:var(--accent);color:#fff}
+.st.off{color:var(--muted)}
+.wraptd{white-space:normal!important;min-width:150px}
+@media (max-width:640px){.today{grid-template-columns:1fr}.wrap{padding:10px}.rules{grid-template-columns:1fr}.tbl th,.tbl td{padding:6px 7px}}
 </style>
 <link rel="stylesheet" href="/radar/static/theme.css">
 <script src="/radar/static/theme.js"></script>
@@ -49,8 +60,8 @@ details>summary{cursor:pointer;color:var(--link);padding:6px 0}
   <h1>策略選股</h1>
   <div class="sub" id="meta"></div>
   <div id="app"></div>
-  <p class="sub">勝率是過去的統計，不保證以後一樣，不構成投資建議。所有報酬都扣掉來回 0.6%（手續費＋證交稅），沒算券商折扣；進場用隔天開盤價，實際成交會有落差。
-  資料來自證交所和櫃買中心的每日行情、三大法人買賣超、處置股公告。新聞標題只給你參考，沒有放進規則：免費來源沒有歷史新聞，無法回測。</p>
+  <p class="sub">勝率是過去的統計，不保證以後一樣，不構成投資建議。做多的報酬都扣掉來回約 0.6%（手續費＋證交稅），沒算券商折扣；進場用隔天開盤價，實際成交會有落差。長期歷史沒有已下市的股票，成績會稍微偏好。
+  資料來自證交所和櫃買中心的每日行情、三大法人買賣超、處置股公告，公開資訊觀測站的月營收，外資台指期未平倉由 FinMind 整理。新聞標題只給你參考，沒有放進規則：免費來源沒有歷史新聞，無法回測。</p>
 </div>
 <script>
 const D = /*__DATA__*/null;
@@ -94,7 +105,7 @@ function risk(S){
     ${bad.map(y => `<li><b>行情不好時會賠。</b>${esc(y.label)} 年 ${y.n} 筆，勝率 ${pct(y.win, 0)}，平均每筆 ${sp(y.avg)}。</li>`).join('')}
     ${n && n.win != null ? `<li><b>處置規則在 ${esc(n.since.replaceAll('-', '/'))} 改過。</b>處置期間多從 10 個交易日縮短成 5 個，撮合從 5～20 分鐘一次改成多為 2 分鐘一次。新制到現在 ${n.n} 筆，勝率 ${pct(n.win, 0)}、平均 ${sp(n.avg)}，筆數還太少。</li>` : ''}
     <li><b>可能要先付全額。</b>第二次以上的處置，每筆委託都要先收足款項。</li>
-    <li><b>跟「放空篩選」方向相反。</b>兩邊挑的幾乎是同一批股票，回測結果是放空會賠。</li></ul>`;
+    <li><b>跟已停用的「放空篩選」方向相反。</b>兩邊挑的幾乎是同一批股票，回測結果是放空會賠。</li></ul>`;
 }
 
 function detail(key, r){
@@ -134,9 +145,9 @@ function others(){
   if (!D.stats || !D.stats.existing) return '';
   const cell = x => !x || x.win == null ? `<td>${x ? x.n : 0}</td><td class="muted">太少</td><td>—</td><td>—</td>` : `<td>${x.n.toLocaleString()}</td><td>${pct(x.win)}</td><td>${sp(x.avg, 2)}</td><td class="muted">${sp(x.base_avg, 2)}</td>`;
   return `<div class="panel"><div class="hd"><b>其他篩選器用同樣標準測</b></div><div class="body">
-    <div class="lead">選單裡原本的篩選器適合拿來縮小範圍，不適合直接當買賣訊號。</div>`
+    <div class="lead">選單裡原本的篩選器適合拿來縮小範圍，不適合直接當買賣訊號。兩個放空的平均都賠錢，已經停用。</div>`
     + table('<th class="l">篩選器</th><th>驗收期筆數</th><th>勝率</th><th>平均</th><th>隨便做</th><th>研究期筆數</th><th>勝率</th><th>平均</th><th>隨便做</th>',
-      D.stats.existing.map(x => `<tr><td class="l">${esc(x.label)}</td>${cell(x.holdout)}${cell(x.research)}</tr>`).join(''))
+      D.stats.existing.map(x => `<tr><td class="l">${esc(x.label)}${x.label.includes('放空') ? ' <span class="st off">已停用</span>' : ''}</td>${cell(x.holdout)}${cell(x.research)}</tr>`).join(''))
     + `<p class="sub">做多的用「賺 5%／賠 10%／20 天」出場；放空的固定抱 10 天，沒算借券費，也沒考慮能不能借到券。只測得到有歷史資料的條件，營收、本益比沒有放進來。</p></div></div>`;
 }
 
@@ -158,8 +169,101 @@ function panel(key){
   return h + track(key) + '</div></div>';
 }
 
+// ---------------------------------------------------------------- 三個新方法
+const M = D.methods, MS = M && M.stats, PER = MS ? MS.periods : [];
+const ROLE = {research: '找規則用', old: '驗證', new: '驗證'};
+const wan = x => Math.round(Math.abs(x)).toLocaleString('zh-TW');
+const range = (o, k) => { const v = PER.map(p => o[p.key][k]).filter(x => x != null); return v.length ? `${Math.round(Math.min(...v) * 100)}～${Math.round(Math.max(...v) * 100)}%` : '—'; };
+
+function perfTable(o, cols){
+  return table(`<th class="l">期間</th><th>筆數</th><th>勝率</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}`,
+    PER.map(p => { const x = o[p.key]; return `<tr><td class="l">${esc(p.label)} <span class="muted">${ROLE[p.key]}</span></td><td>${x.n}</td><td><b>${pct(x.win, 0)}</b></td>${cols.map(c => `<td>${c[1](x)}</td>`).join('')}</tr>`; }).join(''));
+}
+const variantTable = (rows, keys) => table(`<th class="l">做法</th>${PER.map(p => `<th>${esc(p.label)}</th>`).join('')}`,
+  rows.map(v => `<tr><td class="l">${esc(v.label)}</td>${PER.map(p => { const x = v.periods[p.key]; return `<td>${pct(x.win, 0)} <span class="muted">${keys.map(k => pct(x[k], 0)).join('／')}</span>　${sp(x.avg)}</td>`; }).join('')}</tr>`).join(''));
+const yearTable = (rows, base) => table(`<th class="l">年</th><th>筆數</th><th>勝率</th>${base ? '<th>隨便買的勝率</th>' : ''}<th>平均每筆</th><th>最慘一筆</th>`,
+  rows.map(y => `<tr><td class="l">${esc(y.label)}</td><td>${y.n}</td><td>${pct(y.win, 0)}</td>${base ? `<td class="muted">${pct(y.base_win, 0)}</td>` : ''}<td>${sp(y.avg)}</td><td>${sp(y.worst, 0)}</td></tr>`).join(''));
+
+function trackTable(rows, pair, none){
+  if (!rows.length) return `<h2>最近的成績</h2><p class="sub">${none}</p>`;
+  const real = rows.filter(r => r.ret != null), open = real.filter(r => r.why === '持有中').length, won = real.filter(r => r.ret > 0).length;
+  const body = rows.map(r => `<tr><td>${md(r.entry_date)}</td><td class="l">${stock(r)}</td>${pair ? `<td class="l">${stock({code: r.short, name: r.short_name})}</td>` : ''}<td>${price(r.entry)}</td><td class="l">${esc(r.why)}${r.exit_date ? ' ' + md(r.exit_date) : ''}</td><td>${r.ret == null ? '—' : r.days}</td>${pair ? `<td>${sp(r.long)}</td><td>${sp(r.short_ret)}</td>` : ''}<td>${sp(r.ret)}</td></tr>`).join('');
+  return `<h2>最近 ${M.track_days} 個交易日的成績</h2><p class="sub" style="margin:2px 0 4px">${real.length} 筆，賺錢的占 ${real.length ? pct(won / real.length, 0) : '—'}、平均 ${sp(real.length ? real.reduce((s, r) => s + r.ret, 0) / real.length : null)}${open ? `；其中 ${open} 筆還沒出場，用最後收盤價算` : ''}。</p>
+    <details><summary>看每一筆</summary>${table(`<th>進場日</th><th class="l">${pair ? '買進' : '股票'}</th>${pair ? '<th class="l">放空</th>' : ''}<th>進場價</th><th class="l">結果</th><th>天數</th>${pair ? '<th>買進那邊</th><th>放空那邊</th>' : ''}<th>${pair ? '合計' : '報酬'}</th>`, body)}</details>`;
+}
+const ruleBox = (buy, sell, note) => `<details><summary>看買賣規則</summary><div class="rules"><div><h3>進場：收盤後全部符合，隔天開盤進場</h3><ul>${buy.map(x => `<li>${x}</li>`).join('')}</ul></div><div><h3>出場</h3><ul>${sell.map(x => `<li>${x}</li>`).join('')}</ul></div></div><p class="sub">${note}</p></details>`;
+const POOL = '只看 20 日均成交額 5,000 萬以上、股價 10 元以上的上市櫃普通股。隔天開盤就接近漲停的買不到，不算。';
+
+function disposalPanel(){
+  const S = MS && MS.disposal, rows = M.disposal, buy = rows.filter(r => r.state === 'buy'), hold = rows.filter(r => r.state === 'hold');
+  const NAME = {buy: '下個交易日開盤買', hold: '持有中', wait: '等第 2 天收盤', sold: '已出場', skip: '不符合'};
+  const state = r => `<span class="st ${r.state === 'buy' ? 'buy' : r.state === 'skip' || r.state === 'sold' ? 'off' : ''}">${NAME[r.state]}</span>${r.why && r.why.length ? ` <span class="muted">${r.why.map(esc).join('、')}</span>` : ''}`;
+  let h = `<div class="panel" id="m-disposal"><div class="hd"><b>處置股做多</b><span class="badge ${buy.length ? 'on' : ''}">${buy.length ? `下個交易日可進場 ${buy.length} 檔` : '下個交易日沒有新的'}</span>${hold.length ? `<span class="badge">持有中 ${hold.length} 檔</span>` : ''}</div><div class="body">
+    <div class="lead">股票被處置後先看兩天，沒有大漲、量也縮下來的，第 3 天開盤買，處置結束前賣掉。三個方法裡勝率最穩的一個。</div>`;
+  if (S) {
+    h += perfTable(S.periods, [['隨便買', x => `<span class="muted">${pct(x.base_win, 0)}</span>`], ['類似股', x => `<span class="muted">${pct(x.sim_win, 0)}</span>`], ['平均每筆', x => `<b>${sp(x.avg)}</b>`], ['類似股平均', x => sp(x.sim_avg)], ['最慘一筆', x => sp(x.worst, 0)], ['平均抱', x => x.held.toFixed(0) + ' 天']])
+      + '<p class="sub">隨便買：同一天進場、用一樣的賣法。類似股：沒被處置、近 20 天漲幅和波動最接近的 5 檔。</p>';
+    const n = S.new_rule, bad = S.years.filter(y => y.avg < 0.005);
+    h += `<h2>買之前要知道</h2><ul class="risk">
+      <li><b>新制的成績比較弱。</b>${esc(n.since.replaceAll('-', '/'))} 起處置多半只有 5 個交易日，到現在 ${n.n} 筆，勝率 ${pct(n.win, 0)}（隨便買 ${pct(n.base_win, 0)}）、平均 ${sp(n.avg)}，差距還不夠明顯。</li>
+      <li><b>沒有停損，單筆可能賠很多。</b>最慘一筆 ${sp(Math.min(...PER.map(p => S.periods[p.key].worst)), 0)}，要分散、每檔金額要小。</li>
+      ${bad.map(y => `<li><b>行情差的時候幾乎不賺。</b>${esc(y.label)} 年 ${y.n} 筆，勝率 ${pct(y.win, 0)}、平均 ${sp(y.avg)}。</li>`).join('')}
+      <li><b>處置期間是分盤撮合。</b>隔幾分鐘才成交一次，券商也可能要先收足款項。</li></ul>`;
+  }
+  h += `<h2>處置中的股票走到哪一步</h2>` + (rows.length ? table('<th class="l">股票</th><th class="l">狀態</th><th>處置期間</th><th>第幾天</th><th>處置後漲跌</th><th>量／20 日均量</th><th>收盤</th><th>進場價</th><th>停利價</th><th>目前報酬</th>',
+    rows.map(r => `<tr><td class="l">${stock(r)}</td><td class="l wraptd">${state(r)}</td><td>${md(r.start)}～${md(r.end)}</td><td>${r.done || '還沒開始'}</td><td>${sp(r.gain)}</td><td>${r.vr == null ? '—' : r.vr.toFixed(2)}</td><td>${price(r.close)}</td><td>${r.entry ? price(r.entry) : '—'}</td><td>${r.target ? price(r.target) : r.state === 'buy' ? '進場價 +10%' : '—'}</td><td>${sp(r.ret)}</td></tr>`).join('')) + '<p class="sub">「處置後漲跌」和「量」看的是第 2 個處置日的收盤，進場與否就看這兩項；報酬已扣成本。</p>' : '<p class="sub">目前沒有處置中的股票。</p>');
+  h += ruleBox(['今天是處置的第 2 個交易日', '跟處置前一天比，漲幅不到 5%', '今天的量低於 20 日均量'], ['賺 10% 就賣', '沒碰到，處置最後一天收盤前賣（出關以後沒有優勢）', '沒有停損：試過賠 15% 停損，三段期間的平均都變差'],
+    POOL + '想再挑進場點，可以從第 3 天起等 60 分 K 收盤站上前一根的高點再買：2025/7 以後勝率從 66% 變 72%，之前那段沒有差別。');
+  if (S) h += `<details><summary>看每年成績、換停利方式</summary><h2>每年</h2>${yearTable(S.years, true)}<h2>換賣法</h2>${variantTable(S.variants, ['base_win', 'sim_win'])}<p class="sub">每格依序是勝率、隨便買／類似股的勝率、平均每筆。停利設得越近勝率越高，但每筆賺得越少。</p></details>`;
+  return h + trackTable(M.track.disposal, false, '最近沒有符合的處置股。') + '</div></div>';
+}
+
+function pairPanel(){
+  const S = MS && MS.pair, rows = M.disposal.filter(r => (r.state === 'buy' || r.state === 'hold') && r.shorts), buy = rows.filter(r => r.state === 'buy');
+  const short = s => `${stock(s)}<br><span class="muted">近 20 天 ${pct(s.r20, 0)}，${esc(s.shortable)}</span>`;
+  let h = `<div class="panel" id="m-pair"><div class="hd"><b>處置股一多一空</b><span class="badge ${buy.length ? 'on' : ''}">${buy.length ? `下個交易日可進場 ${buy.length} 組` : '下個交易日沒有新的'}</span>${rows.length > buy.length ? `<span class="badge">持有中 ${rows.length - buy.length} 組</span>` : ''}</div><div class="body">
+    <div class="lead">買上面那檔處置股，同時放空同產業、走勢很像但最近最弱的一檔，兩邊金額一樣。好處是大盤跌的時候比較撐得住，大盤漲的時候會少賺。</div>`;
+  if (S) h += perfTable(S.periods, [['只做多的勝率', x => `<span class="muted">${pct(x.long_win, 0)}</span>`], ['平均每組', x => `<b>${sp(x.avg)}</b>`], ['買進那邊', x => sp(x.long_avg)], ['放空那邊', x => sp(x.short_avg)], ['最慘一組', x => sp(x.worst, 0)]])
+    + `<h2>大盤漲跌時的差別</h2>` + table('<th class="l">抱著的期間</th><th>組數</th><th>配對勝率</th><th>配對平均</th><th>只做多勝率</th><th>只做多平均</th>', S.markets.map(m => `<tr><td class="l">${esc(m.label)}</td><td>${m.n}</td><td><b>${pct(m.win, 0)}</b></td><td><b>${sp(m.avg)}</b></td><td>${pct(m.long_win, 0)}</td><td>${sp(m.long_avg)}</td></tr>`).join(''))
+    + '<p class="sub">報酬以其中一邊的本金計，已扣兩邊成本 1%。買進那邊抱到處置最後一天，不停利，所以數字跟上面的「處置股做多」不同。</p>';
+  if (rows.length) h += `<h2>目前的配對</h2>` + table('<th class="l">買進（處置股）</th><th class="l">狀態</th><th class="l">放空</th><th>走勢相關</th><th class="l">備選</th>',
+    rows.map(r => `<tr><td class="l">${stock(r)}</td><td class="l"><span class="st ${r.state}">${r.state === 'buy' ? '下個交易日開盤' : `${md(r.entry_date)} 進場`}</span></td>${r.shorts.length ? `<td class="l">${short(r.shorts[0])}</td><td>${r.shorts[0].corr.toFixed(2)}</td><td class="l">${r.shorts.slice(1).map(short).join('<br>') || '—'}</td>` : '<td class="l muted" colspan="3">同產業找不到合適的</td>'}</tr>`).join(''));
+  h += ruleBox(['買進：符合「處置股做多」條件的股票', '放空：同產業裡，近 60 天走勢最像的 10 檔中，近 20 天漲幅最小的', '放空的那檔不能在處置中，日均成交額要 1 億以上'], ['處置最後一天收盤，兩邊一起出場', '不停利、不停損'],
+    '同產業用證交所的產業別，不是題材分類。能不能融券是看最新公布的限額和註記，實際能不能空、要不要平盤以上才能空，以券商下單畫面為準。');
+  if (S) h += `<details><summary>看每年成績</summary>${yearTable(S.years, false)}</details>`;
+  return h + trackTable(M.track.pair, true, '最近沒有符合的配對。') + '</div></div>';
+}
+
+function revenuePanel(){
+  const S = MS && MS.revenue, G = M.market, rows = M.revenue, on = G.ok && rows.length;
+  const gate = (ok, t) => `<span class="st ${ok ? 'buy' : 'off'}">${ok ? '符合' : '不符合'}</span><span>${t}</span>`;
+  let h = `<div class="panel" id="m-revenue"><div class="hd"><b>營收強勢股做多</b><span class="badge ${on ? 'on' : ''}">${G.ok ? (rows.length ? `下個交易日可進場 ${rows.filter(r => !r.holding).length} 檔` : '沒有符合的股票') : '大盤條件沒過，先不進場'}</span></div><div class="body">
+    <div class="lead">大盤和外資期貨都偏多的時候，買營收創新高、股價也在一年高點附近的股票。</div>`;
+  if (S) h += perfTable(S.periods, [['隨便買', x => `<span class="muted">${pct(x.base_win, 0)}</span>`], ['平均每筆', x => `<b>${sp(x.avg)}</b>`], ['隨便買平均', x => sp(x.base_avg)], ['最慘一筆', x => sp(x.worst, 0)], ['平均抱', x => x.held.toFixed(0) + ' 天']])
+    + `<p class="sub">這套比處置股規則弱：贏隨便買 ${range(Object.fromEntries(PER.map(p => [p.key, {d: S.periods[p.key].win - S.periods[p.key].base_win}])), 'd').replace('%', '')} 個百分點，其中 2018～2021 那段的差距在統計上不夠明顯。它也是從很多組合裡挑出來的，實際成績可能更差。</p>`;
+  h += `<h2>現在能不能進場</h2><div class="gate">${gate(G.above, `加權指數 ${price(Math.round(G.close))}，${G.above ? '在季線之上' : '在季線之下'}（季線 ${price(Math.round(G.ma60))}）`)}
+    ${gate(G.fut_ok, G.fut == null ? '外資台指期未平倉還沒有資料' : `外資台指期${G.fut < 0 ? '淨空' : '淨多'} ${wan(G.fut)} 口，贏過最近 60 天裡的 ${pct(G.futrank, 0)}（要超過 50%）${G.fut_date < M.date ? `，<span class="warn">只到 ${G.fut_date}</span>` : ''}`)}</div>`;
+  if (rows.length) h += `<h2>${G.ok ? '符合的股票' : '觀察：個股條件都符合，只差大盤'}</h2>` + table('<th class="l">股票</th><th>收盤</th><th>今天</th><th>營收年增</th><th>離一年高點</th><th>日均成交額</th><th>停利／停損價</th>',
+    rows.map(r => `<tr><td class="l">${stock(r)}${r.holding ? ' <span class="st">已在持有中</span>' : ''}</td><td>${price(r.close)}</td><td>${sp(r.chg)}</td><td>${sp(r.yoy, 0)}</td><td>${sp(r.high)}</td><td>${(r.amt / 1e8).toFixed(1)} 億</td><td>約 ${price(r.close * (1 + M.rules.revenue.tp))}／${price(r.close * (1 - M.rules.revenue.sl))}</td></tr>`).join(''));
+  if (!G.month) h += '<p class="sub">上個月的營收 11 日以後才開始算，這幾天沒有名單。</p>';
+  if (M.missing_high.length) h += `<p class="sub warn">有 ${M.missing_high.length} 檔查不到一年高點，沒有列入：${M.missing_high.map(esc).join('、')}</p>`;
+  h += ruleBox(['加權指數在季線（60 日均線）之上', '外資台指期淨未平倉，排在最近 60 天的上半部', '最新月營收創近 12 個月新高，而且年增超過 20%（每月 11 日起算，有效 20 個交易日）', '收盤離近一年最高價不到 3%', '沒有在處置中'], ['賺 10% 就賣', '賠 15% 停損', '都沒碰到，第 40 個交易日收盤賣'],
+    POOL + '月營收不含 KY 股。');
+  if (S) h += `<details><summary>看每年成績、換做法</summary><h2>每年</h2>${yearTable(S.years, true)}<h2>換做法</h2>${variantTable(S.variants, ['base_win'])}<p class="sub">每格依序是勝率、隨便買的勝率、平均每筆。</p></details>`;
+  return h + trackTable(M.track.revenue, false, `最近 ${M.track_days} 個交易日大盤條件都沒過，或沒有符合的股票，所以沒有進場。`) + '</div></div>';
+}
+
+function todayBar(){
+  const d = M.disposal, buy = d.filter(r => r.state === 'buy').length, hold = d.filter(r => r.state === 'hold').length, G = M.market;
+  const names = d.filter(r => r.state === 'buy').slice(0, 3).map(r => esc(r.name)).join('、'), S = MS;
+  const item = (id, t, main, sub) => `<a href="#${id}"><span>${t}</span><b>${main}</b>${sub}</a>`;
+  return `<div class="today">${item('m-disposal', '處置股做多', buy ? `可進場 ${buy} 檔：${names}${buy > 3 ? '…' : ''}` : '沒有新的進場', `${hold ? `持有中 ${hold} 檔。` : ''}${S ? `過去勝率 ${range(S.disposal.periods, 'win')}` : ''}`)}
+    ${item('m-pair', '處置股一多一空', buy ? `可進場 ${buy} 組` : '沒有新的進場', S ? `過去勝率 ${range(S.pair.periods, 'win')}，跌的時候比較撐` : '')}
+    ${item('m-revenue', '營收強勢股做多', G.ok ? (M.revenue.length ? `符合 ${M.revenue.length} 檔` : '沒有符合的股票') : '大盤條件沒過，先不進場', S ? `過去勝率 ${range(S.revenue.periods, 'win')}` : '')}</div>`;
+}
+
 $('meta').innerHTML = `資料到 ${D.date}${D.inst_date && D.inst_date < D.date ? `，<span class="warn">三大法人只到 ${D.inst_date}，還沒公布今天的</span>` : ''}。加權指數 ${price(D.taiex.close)}，在月線（${price(D.taiex.ma20 == null ? null : Math.round(D.taiex.ma20))}）${above ? '之上' : '之下'}。`;
-$('app').innerHTML = (D.stats ? '' : '<div class="note">還沒有回測成績檔（radar/strategy_stats.json）。</div>') + Object.keys(D.rules).sort((a, b) => (D.verdict[b]?.level === 'pass') - (D.verdict[a]?.level === 'pass')).map(panel).join('') + others();
+$('app').innerHTML = (M ? todayBar() + (MS ? '' : '<div class="note">還沒有回測成績檔（radar/methods_stats.json）。</div>') + disposalPanel() + pairPanel() + revenuePanel() + '<h2 class="sect">原本的策略</h2>' : '') + (D.stats ? '' : '<div class="note">還沒有回測成績檔（radar/strategy_stats.json）。</div>') + Object.keys(D.rules).sort((a, b) => (D.verdict[b]?.level === 'pass') - (D.verdict[a]?.level === 'pass')).map(panel).join('') + others();
 
 document.addEventListener('click', async e => {
   const s = e.target.closest('[data-code]'), n = e.target.closest('[data-news]');

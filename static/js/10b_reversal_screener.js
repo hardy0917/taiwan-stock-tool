@@ -163,6 +163,6 @@
   reversalIndustryFilter.addEventListener("change", () => { reversalScreenerPage = 1; renderReversalScreenerTable(); });
 
   function openReversalScreenerModal() {
-    openModal("選股：高點反轉黑K（放空早期觸發訊號）", $("#reversalScreenerCard"));
+    openModal("高點反轉黑K（已停用）", $("#reversalScreenerCard"));
   }
   $("#navReversalScreenerBtn").addEventListener("click", openReversalScreenerModal);

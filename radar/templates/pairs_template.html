@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>同族群配對</title>
+<title>多空配對（舊版，已停用）</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
 <style>
 :root{
@@ -60,11 +60,13 @@ details>summary{cursor:pointer;color:var(--muted);padding:8px 14px}
     <div class="sub"><a href="index.html">← 隔日沖分點雷達</a> · <a href="bottom.html">抄底雷達</a> · <a href="sectors.html">族群強度</a></div>
     <form id="find"><input id="q" placeholder="找配對：代號或名稱"><button>查詢</button></form>
   </div>
-  <h1>同族群配對（一多一空）</h1>
+  <h1>多空配對（舊版，已停用）</h1>
   <div class="sub" id="meta"></div>
+  <div class="answer" style="margin:12px 0"><b class="warn">這套做法已停用，不要照著進場。</b>等價差收斂的規則用全部股票重測，2018～2021、2022～2025/6、2025/7 以後三段都賠：勝率只有 38～39%，扣成本後平均每組賠 0.3～0.7%。<br>
+    要一多一空，改看<a href="strategy.html#m-pair">策略選股的「處置股一多一空」</a>。這一頁還可以用來查兩檔股票走勢像不像、股價比值偏離多少。</div>
 
   <div class="panel">
-    <div class="hd"><b>怎麼配</b></div>
+    <div class="hd"><b>舊版怎麼配</b></div>
     <div class="note" id="how"></div>
   </div>
 
@@ -80,7 +82,7 @@ details>summary{cursor:pointer;color:var(--muted);padding:8px 14px}
     <details><summary>回測：比值偏離平均之後，真的會回來嗎？</summary><div class="answer" id="rbtans"></div><div class="scroll"><table class="tbl" id="rbt"></table></div></details>
   </div>
 
-  <div class="panel" id="pairpanel">
+  <div class="panel" id="pairpanel" style="display:none">
     <div class="hd"><b id="ptitle">配對走勢</b><span class="sub" id="psub"></span></div>
     <div class="answer" id="pans"></div>
     <div id="chart"></div>
@@ -92,10 +94,10 @@ details>summary{cursor:pointer;color:var(--muted);padding:8px 14px}
     <div class="scroll"><table class="tbl" id="mtbl"></table></div>
   </div>
 
-  <div class="panel">
-    <div class="hd"><b>今天的配對訊號</b><span class="sub" id="ssub"></span></div>
+  <div class="panel"><details>
+    <summary>已停用的配對訊號：<span id="ssub"></span></summary>
     <div class="scroll"><table class="tbl" id="stbl"></table></div>
-  </div>
+  </details></div>
 
   <div class="panel">
     <div class="hd"><b>回測：這樣配對交易，過去賺不賺？</b><span class="sub" id="bsub"></span></div>
@@ -146,7 +148,7 @@ function how(){
     2. 用最近 ${P.lookback} 個交易日：<b>相關係數</b>看每天漲跌像不像；<b>共整合</b>看兩檔的價差會不會回到平均（t 值 ≤ ${P.adf} 才算）；<b>半衰期</b>是價差偏離後、回到一半平均要幾天（${P.hl[0]}–${P.hl[1]} 天才實用）。<br>
     3. <b>z 分數</b> = 價差現在偏離平均幾個標準差。z ≥ +${P.z_entry}：A 相對 B 偏貴 → 空 A、多 B；z ≤ −${P.z_entry} 反過來。z 回到 0 出場，|z| ≥ ${P.z_stop} 停損。<br>
     4. <b>金額比例</b> A : B = 1 : β（避險比）。例如 β = 1.2，空 A 10 萬就多 B 12 萬。<br>
-    相關係數 ≥ ${P.min_corr}、共整合成立、半衰期和 β 都在範圍內的，才標成「可交易配對」。`;
+    相關係數 ≥ ${P.min_corr}、共整合成立、半衰期和 β 都在範圍內的，才標成「符合舊規則」。`;
 }
 
 function levelTable(a, b, m){
@@ -183,6 +185,7 @@ function pastSignals(z){
 let chart, curPair = null;
 function showPair(a, b, m){
   curPair = [a, b];
+  $('pairpanel').style.display = '';
   const sa = D.series[a], sb = D.series[b];
   const n = D.dates.length;
   const ia = D.prices[a], ib = D.prices[b];  // 實際收盤價（沒有還原權息）
@@ -191,8 +194,8 @@ function showPair(a, b, m){
   $('psub').textContent = `${(D.stocks[a] || {}).industry || ''} · 最近 ${n} 個交易日`;
   const zt = m.z, act = action(a, b, zt);
   $('pans').innerHTML = `收盤 <b>${esc(nm(a))} ${price(ia[n - 1])}</b> 元、<b>${esc(nm(b))} ${price(ib[n - 1])}</b> 元 · 相關係數 <b>${m.corr.toFixed(2)}</b> · 共整合 t 值 <b>${m.adf.toFixed(2)}</b>${m.adf <= P.adf ? '（成立）' : '（不成立，價差不一定會回來）'} · 半衰期 <b>${m.hl == null ? '∞' : m.hl.toFixed(1) + ' 天'}</b> · 避險比 β <b>${m.beta.toFixed(2)}</b><br>
-    現在 z = <b class="${Math.abs(zt) >= P.z_entry ? 'warn' : ''}">${zfmt(zt)}</b>：${act ? `<b class="warn">${act}</b>（金額 1 : ${m.beta.toFixed(2)}），z 回到 0 出場，|z| ≥ ${P.z_stop} 停損。` : `價差在正常範圍內（|z| < ${P.z_entry}），沒有訊號。`}
-    ${m.ok ? '' : '<span class="muted">這組沒有全部符合可交易條件，只能參考。</span>'}` + levelTable(a, b, m);
+    現在 z = <b class="${Math.abs(zt) >= P.z_entry ? 'warn' : ''}">${zfmt(zt)}</b>：${act ? `舊規則會<b class="warn">${act}</b>（金額 1 : ${m.beta.toFixed(2)}），z 回到 0 出場，|z| ≥ ${P.z_stop} 停損。` : `價差在正常範圍內（|z| < ${P.z_entry}），沒有訊號。`}
+    ${m.ok ? '' : '<span class="muted">這組沒有全部符合舊規則的條件。</span>'}` + levelTable(a, b, m);
   if (!window.echarts) { $('chart').innerHTML = '<p class="note">圖表元件載入失敗（需要網路連線）</p>'; return; }
   chart = chart || echarts.init($('chart'));
   const muted = css('--muted'), line = css('--line'), text = css('--text');
@@ -245,7 +248,7 @@ function matchRow(c, m){
   const act = z >= P.z_entry ? `空 ${esc(nm(c))}、多 ${esc(nm(m.o))}` : z <= -P.z_entry ? `多 ${esc(nm(c))}、空 ${esc(nm(m.o))}` : '';
   return `<tr class="click" data-a="${m.a}" data-b="${m.b}"><td class="l">${stockLink(m.o)}</td><td>${px(m.o)}</td><td>${m.corr.toFixed(2)}</td><td class="${m.adf <= P.adf ? '' : 'muted'}">${m.adf.toFixed(2)}</td>
     <td>${m.hl == null ? '∞' : m.hl.toFixed(1)}</td><td>${m.beta.toFixed(2)}</td><td>${zfmt(z)}</td>
-    <td class="l">${m.ok ? '<span class="tag ok">可交易配對</span>' : m.adf <= P.adf ? '<span class="tag">共整合，但其他條件不符</span>' : '<span class="tag">只是相關</span>'}</td>
+    <td class="l">${m.ok ? '<span class="tag">符合舊規則</span>' : m.adf <= P.adf ? '<span class="tag">共整合，但其他條件不符</span>' : '<span class="tag">只是相關</span>'}</td>
     <td class="l">${act && m.ok ? `<span class="tag act">${act}</span>` : act ? `<span class="muted">${act}</span>` : ''}</td><td><a href="#" class="rlink" data-a="${c}" data-b="${m.o}">比值 →</a></td></tr>`;
 }
 
@@ -268,9 +271,9 @@ function findPair(a, b){
 
 function signals(){
   const B = D.backtest;
-  $('ssub').innerHTML = `可交易配對中 |z| ≥ ${P.z_entry} 的 ${D.signals.length} 組，偏離越大越上面` +
-    (B.n && B.net <= 0 ? ` · <span class="warn">回測扣成本後每筆 ${spct(B.net, 2)}，請看下面的回測再決定要不要用</span>` : '');
-  $('stbl').innerHTML = `<tr><th class="l">產業</th><th class="l">A</th><th>A 收盤</th><th class="l">B</th><th>B 收盤</th><th>A 出場價<br><span class="muted">(B 不動)</span></th><th>A 停損價<br><span class="muted">(B 不動)</span></th><th>相關</th><th>共整合 t</th><th>半衰期</th><th>β</th><th>z</th><th class="l">規則做法</th><th></th></tr>` +
+  $('ssub').innerHTML = `舊規則裡 |z| ≥ ${P.z_entry} 的 ${D.signals.length} 組，偏離越大越上面` +
+    (B.n && B.net <= 0 ? ` · <span class="warn">回測扣成本後每筆 ${spct(B.net, 2)}，不要照著做</span>` : '');
+  $('stbl').innerHTML = `<tr><th class="l">產業</th><th class="l">A</th><th>A 收盤</th><th class="l">B</th><th>B 收盤</th><th>A 出場價<br><span class="muted">(B 不動)</span></th><th>A 停損價<br><span class="muted">(B 不動)</span></th><th>相關</th><th>共整合 t</th><th>半衰期</th><th>β</th><th>z</th><th class="l">舊規則做法</th><th></th></tr>` +
     (D.signals.length ? D.signals.map(s => { const L = pairLevels(s); return `<tr class="click" data-a="${s.a}" data-b="${s.b}"><td class="l">${esc(s.industry)}</td><td class="l">${stockLink(s.a)}</td><td>${px(s.a)}</td><td class="l">${stockLink(s.b)}</td><td>${px(s.b)}</td>
       <td>${price(L.A(0))}</td><td>${price(L.A(s.z > 0 ? P.z_stop : -P.z_stop))}</td>
       <td>${s.corr.toFixed(2)}</td><td>${s.adf.toFixed(2)}</td><td>${s.hl.toFixed(1)}</td><td>${s.beta.toFixed(2)}</td><td class="warn">${zfmt(s.z)}</td>
@@ -391,8 +394,6 @@ window.addEventListener('resize', () => chart && chart.resize());
 how(); signals(); backtest(); ratioBacktest();
 const q0 = new URLSearchParams(location.search).get('q');
 if (q0) { $('q').value = q0; $('find').requestSubmit(); }
-else if (D.signals.length) { const s = D.signals[0]; showPair(s.a, s.b, findPair(s.a, s.b) || s); }
-else { const c = Object.keys(D.matches)[0]; if (c) showMatches(c); }
 </script>
 </body>
 </html>

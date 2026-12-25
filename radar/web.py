@@ -84,7 +84,9 @@ def _signature():
                 con.execute("SELECT COUNT(*) FROM zco_fetched").fetchone()[0],
                 con.execute("SELECT COUNT(*) FROM disposal").fetchone()[0],
                 con.execute("SELECT COUNT(*) FROM margin_fetched").fetchone()[0],
-                con.execute("SELECT MAX(date) FROM inst").fetchone()[0]]
+                con.execute("SELECT MAX(date) FROM inst").fetchone()[0],
+                con.execute("SELECT COUNT(*) FROM revenue").fetchone()[0],
+                con.execute("SELECT MAX(date) FROM fut_inst").fetchone()[0]]
     finally:
         con.close()
 

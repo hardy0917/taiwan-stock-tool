@@ -16,6 +16,8 @@ FLIP_RATIO = 0.7          # 隔天賣掉 7 成以上
 
 twse = Throttled(3.0)
 tpex = Throttled(2.0)
+mops = Throttled(3.0)
+finmind = Throttled(3.0)
 dj = {h: Throttled(0.7) for h in DJ_HOSTS}
 db_lock = threading.Lock()
 
@@ -463,6 +465,61 @@ def ensure_disposal(con, start):
     log(f"處置股名單：{len(rows)} 筆")
 
 
+REVENUE_MONTHS = 16  # 創 12 個月新高要 12 個月，再加上往回追蹤的幾個月
+
+
+def parse_revenue(html):
+    """公開資訊觀測站的每月營收彙總頁 → [(代號, 當月營收, 去年當月營收)]，單位千元。"""
+    rows = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S | re.I):
+        td = [re.sub(r"<[^>]+>|&nbsp;", "", x).strip() for x in TD_RE.findall(tr)]
+        if len(td) >= 10 and is_common_stock(td[0]):
+            rows.append((td[0], num(td[2]) or 0, num(td[4]) or 0))
+    return rows
+
+
+def ensure_revenue(con):
+    """上市、上櫃每月營收（不含 KY 股，回測也沒有）。次月 15 日以前公司還會陸續公布，每半天重抓一次；之後就不再抓。"""
+    today, now = dt.date.today(), time.time()
+    have = {(r[0], r[1]): r[2] for r in con.execute("SELECT ym, market, fetched_at FROM revenue_fetched")}
+    y, m = today.year, today.month
+    todo = []
+    for _ in range(REVENUE_MONTHS):
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+        ym = f"{y}-{m:02d}"
+        closed = time.mktime(((y + m // 12), m % 12 + 1, 16, 0, 0, 0, 0, 0, -1))
+        for market in ("sii", "otc"):
+            at = have.get((ym, market))
+            if at is None or (at < closed and now - at > 12 * 3600):
+                todo.append((ym, market, y, m))
+    if len(todo) > 3:
+        log(f"月營收：要抓 {len(todo)} 頁（約 {len(todo) * 4 // 60 + 1} 分鐘）")
+    for ym, market, y, m in todo:
+        r = mops.get(f"https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{y - 1911}_{m}_0.html", tries=2, timeout=60)
+        rows = parse_revenue(r.content.decode("cp950", "replace"))
+        if not rows:
+            log(f"{ym} 月營收還沒有資料（{market}）")
+            continue
+        con.executemany("INSERT OR REPLACE INTO revenue VALUES(?,?,?,?)", [(ym,) + r for r in rows])
+        con.execute("INSERT OR REPLACE INTO revenue_fetched VALUES(?,?,?,?)", (ym, market, len(rows), now))
+        con.commit()
+
+
+def ensure_futures(con, days):
+    """外資台指期淨未平倉（口）。期交所網站擋自動下載，用 FinMind 整理的公開資料。"""
+    last = con.execute("SELECT MAX(date) FROM fut_inst").fetchone()[0]
+    if last and last >= days[-1]:
+        return
+    start = (dt.date.fromisoformat(last) - dt.timedelta(days=10)) if last else dt.date.fromisoformat(days[0]) - dt.timedelta(days=100)
+    j = finmind.get("https://api.finmindtrade.com/api/v4/data?dataset=TaiwanFuturesInstitutionalInvestors"
+                    f"&data_id=TX&start_date={start.isoformat()}", tries=2).json()
+    rows = [(r["date"], r["long_open_interest_balance_volume"] - r["short_open_interest_balance_volume"])
+            for r in j.get("data") or [] if r["institutional_investors"] == "外資"]
+    con.executemany("INSERT OR REPLACE INTO fut_inst VALUES(?,?)", rows)
+    con.commit()
+    log(f"外資台指期未平倉：更新到 {max(r[0] for r in rows)}" if rows else "外資台指期未平倉：沒有新資料")
+
+
 def update(n_days=140):
     con = db()
     log(f"更新最近 {n_days} 個交易日")
@@ -475,6 +532,11 @@ def update(n_days=140):
     ensure_industry(con)
     ensure_margin(con, days)
     ensure_inst(con, days)
+    for name, fn in (("月營收", lambda: ensure_revenue(con)), ("外資台指期未平倉", lambda: ensure_futures(con, days))):
+        try:  # 只有「營收強勢股」用到，抓不到時其他頁照常更新
+            fn()
+        except Exception as e:
+            log(f"{name}抓取失敗，先用上次的資料：{str(e)[:150]}")
     s = con.execute("SELECT COUNT(*) FROM zco_fetched").fetchone()[0]
     log(f"完成。資料庫共有 {len(trading_days(con))} 個交易日、{s} 筆分點進出")
     con.close()

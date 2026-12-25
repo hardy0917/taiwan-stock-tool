@@ -139,6 +139,8 @@
   .nav-menu small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--text-muted); }
   .nav-menu #navWatchItems { border-top: 1px solid var(--gridline); margin-top: 6px; padding-top: 6px; }
   .nav-menu #navWatchItems button { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+  .nav-menu .nav-retired { border-top: 1px solid var(--gridline); margin-top: 6px !important; padding-top: 8px !important; }
+  .nav-menu .retired span { color: var(--text-muted); }
   .nav-menu .note { margin: 0; padding: 4px 10px; font-size: 12px; color: var(--text-muted); }
   @media (max-width: 760px) {
     header.top { position: static; }
@@ -484,6 +486,8 @@
     border: 1px solid rgba(237,161,0,0.35); border-radius: 8px; padding: 8px 10px;
     margin: 0 0 8px; line-height: 1.7;
   }
+  .retired-notice { font-size: 13.5px; border: 1px solid var(--up); border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; line-height: 1.7; }
+  .retired-notice strong { color: var(--up); }
   :root[data-theme="dark"] .risk-notice { color: #eda100; }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .risk-notice { color: #eda100; } }
   #dailyWatchlistBody tr { cursor: pointer; }
@@ -782,12 +786,13 @@
     <div class="nav-group">
       <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-screen">選股</button>
       <div class="nav-menu" id="navMenu-screen">
-        <button type="button" class="radar-nav" data-radar="strategy.html"><span>策略選股</span><small>籌碼＋技術面，附回測勝率</small></button>
+        <button type="button" class="radar-nav" data-radar="strategy.html"><span>策略選股</span><small>處置股、營收強勢股、一多一空，附勝率</small></button>
         <button type="button" id="navScreenerBtn"><span>選股篩選</span><small>拉回低接、財務體質</small></button>
-        <button type="button" id="navShortScreenerBtn"><span>放空篩選</span><small>脫離布林上軌、隔天進處置</small></button>
-        <button type="button" id="navReversalScreenerBtn"><span>高點反轉黑K</span><small>衝高後拉回、收長上影線</small></button>
         <button type="button" id="navDispWatchBtn"><span>處置股回檔觀察</span><small>處置股跌回布林中線以下</small></button>
-        <button type="button" class="radar-nav" data-radar="pairs.html"><span>多空配對</span><small>同族群相似股票，一多一空</small></button>
+        <p class="note nav-retired">已停用：回測會賠</p>
+        <button type="button" class="retired" id="navShortScreenerBtn"><span>放空篩選</span><small>脫離布林上軌、隔天進處置</small></button>
+        <button type="button" class="retired" id="navReversalScreenerBtn"><span>高點反轉黑K</span><small>衝高後拉回、收長上影線</small></button>
+        <button type="button" class="radar-nav retired" data-radar="pairs.html"><span>多空配對（舊版）</span><small>等價差收斂；還能查兩檔像不像</small></button>
       </div>
     </div>
     <div class="nav-group">
@@ -1199,8 +1204,9 @@
 <section class="card" id="shortScreenerCard" style="display:none">
   <div class="row between" style="margin-bottom:8px">
     <h2 style="margin:0">放空篩選：脫離布林上軌＋隔天進處置</h2>
-    <button id="runShortScreenerBtn" class="primary">開始篩選</button>
+    <button id="runShortScreenerBtn">仍要看名單</button>
   </div>
+  <p class="retired-notice"><strong>這個放空方法已停用，不要照著做。</strong>2022 年到現在的回測，勝率只有 41～43%，抱 10 天平均每筆賠 3.8～5.6%；同一批股票反而比較常續漲。做多的版本在「選股 → 策略選股」。</p>
   <div class="row screener-controls" style="margin-bottom:4px">
     近20日均成交值至少
     <input type="number" id="shortScreenerMinTradeValue" value="1000" min="0" step="500">
@@ -1210,8 +1216,7 @@
     <strong>放空風險比作多更高，請務必先讀完再用：</strong>
     (1) 放空理論上虧損無上限（股價上漲沒有天花板），跟作多「最多賠光本金」不一樣，部位大小跟停損紀律要更嚴格。
     (2) 台股現股放空、融券放空都有法規限制（例如「平盤下不得放空」），這份清單只是統計篩選結果，<strong>不代表當下一定能夠成交或有券可以放空</strong>，實際下單以券商回報為準。
-    (3) <strong>回測是賠的</strong>：照這個條件放空、抱 10 天，2022 年到現在平均每筆賠將近 5%，同一批股票反而比較常續漲，詳見「選股 → 策略選股」。
-    (4) 處置公告後股價不一定會跌，也可能軋空；處置期間撮合方式改變（人工管制、每筆委託收足全額價金），流動性會瞬間變差，進出場都更困難。
+    (3) 處置公告後股價不一定會跌，也可能軋空；處置期間撮合方式改變（人工管制、每筆委託收足全額價金），流動性會瞬間變差，進出場都更困難。
   </p>
   <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 8px; line-height:1.6">
     邏輯：從證交所公告的處置股名單裡，找出<strong>下一個交易日就要開始被列為處置股</strong>的股票（用公告裡的處置期間起始日判斷），
@@ -1236,7 +1241,7 @@
         </tr>
       </thead>
       <tbody id="shortScreenerBody">
-        <tr><td colspan="8" class="empty">按「開始篩選」執行掃描</td></tr>
+        <tr><td colspan="8" class="empty">已停用，不會自動載入名單</td></tr>
       </tbody>
     </table>
   </div>
@@ -1244,9 +1249,10 @@
 
 <section class="card" id="reversalScreenerCard" style="display:none">
   <div class="row between" style="margin-bottom:8px">
-    <h2 style="margin:0">選股：高點反轉黑K（放空早期觸發訊號）</h2>
-    <button id="runReversalScreenerBtn" class="primary">開始篩選</button>
+    <h2 style="margin:0">高點反轉黑K（放空早期觸發訊號）</h2>
+    <button id="runReversalScreenerBtn">仍要看名單</button>
   </div>
+  <p class="retired-notice"><strong>這個放空方法已停用，不要照著做。</strong>2022 年到現在的回測（爆量的反轉黑K），抱 10 天勝率 51～52%，但平均每筆賠 0.6～1.2%，跟隨便放空一檔差不多，還沒算借券費。</p>
   <div class="row screener-controls" style="margin-bottom:4px">
     今日高點需逼近／創近20日高點
     <input type="number" id="reversalNearHighPct" value="3" min="0" max="15" step="0.5">
@@ -1303,7 +1309,7 @@
         </tr>
       </thead>
       <tbody id="reversalScreenerBody">
-        <tr><td colspan="21" class="empty">按「開始篩選」執行掃描（首次掃描可能需要 30-90 秒）</td></tr>
+        <tr><td colspan="21" class="empty">已停用，不會自動載入名單</td></tr>
       </tbody>
     </table>
   </div>
