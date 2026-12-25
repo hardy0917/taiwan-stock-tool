@@ -28,9 +28,10 @@
     months: 3,
     dispositionSet: null,  // Set(code)，惰性載入
     attentionSet: null,    // Set(code)，惰性載入
-    viewMode: "daily",     // "daily" | "intraday"
+    viewMode: "daily",     // "daily"（日K）| "60m" | "5m" | "intraday"（今日走勢）
     showBollinger: false,
     showFib: false,
+    showSignals: true,     // K線上標出進出場訊號（見 02b_signals.js）
     selectedIsIndex: false,
     selectedIndexKey: null,
   };
@@ -126,6 +127,8 @@
       });
 
       tile.append(codeEl, nameEl, priceEl, deltaEl, rmBtn);
+      const sig = signalBriefTag(code);
+      if (sig) tile.appendChild(sig);
       tile.addEventListener("click", () => selectStock(code, q ? q.name : code));
       tilesEl.appendChild(tile);
     }

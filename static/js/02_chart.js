@@ -113,6 +113,9 @@
     { key: "ma60", label: "季線（60日均線）", cssVar: "--ma60" },
   ];
 
+  // 60分K、5分K 的均線是「幾根K棒」的平均，不能叫週線、月線
+  const maLabel = (s) => (state.viewMode in TF_VISIBLE_BARS ? `${s.key.slice(2)} 根均線` : s.label);
+
   // ---------- 費波納契回檔線 ----------
   // 用目前選的區間（1月／3月…）裡的最高點和最低點當一個波段：低點在前算上漲波段（量回檔），
   // 高點在前算下跌波段（量反彈）。全市場回測的結果是這些價位並不比旁邊的普通價位特別
@@ -133,11 +136,24 @@
     };
   }
 
+  // 日K 的時間用日期字串；60分K、5分K 每根K棒自己帶 time（把台灣時間直接當成 UTC 的秒數，
+  // 原因見 renderIntradayChart 裡的說明）
+  const pointTime = (p) => p.time ?? toBusinessDay(p.date);
+  const TF_VISIBLE_BARS = { "60m": 130, "5m": 116 }; // 打開時先看最近幾根：約 5 週、2 天
+
+  function applyDefaultRange() {
+    if (!priceChart || !priceChartPoints.length) return;
+    const show = TF_VISIBLE_BARS[state.viewMode];
+    if (!show) { applyVisibleMonths(state.months); return; }
+    const n = priceChartPoints.length;
+    priceChart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - show), to: n - 1 });
+  }
+
   function drawFib() {
     if (!priceChartCandles) return;
     for (const line of priceChartFibLines) priceChartCandles.removePriceLine(line);
     priceChartFibLines = [];
-    const fib = state.showFib ? computeFib(priceChartPoints, state.months) : null;
+    const fib = state.showFib && state.viewMode === "daily" ? computeFib(priceChartPoints, state.months) : null;
     if (!fib) return;
     for (const { r, price } of fib.levels) {
       priceChartFibLines.push(priceChartCandles.createPriceLine({
@@ -175,7 +191,7 @@
       sw.className = "swatch";
       sw.style.background = `var(${s.cssVar})`;
       const label = document.createElement("span");
-      label.textContent = s.label;
+      label.textContent = maLabel(s);
       item.append(sw, label);
       legend.appendChild(item);
     }
@@ -193,7 +209,7 @@
       legend.appendChild(item);
     }
 
-    if (state.showFib) {
+    if (state.showFib && state.viewMode === "daily") {
       const fib = computeFib(priceChartPoints, state.months);
       const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
       const item = document.createElement("div");
@@ -234,9 +250,13 @@
       rightPriceScale: { borderColor: cssVar("--border") },
       timeScale: {
         borderColor: cssVar("--border"),
-        timeVisible: false,
+        timeVisible: points[0].time != null, secondsVisible: false,
         fixLeftEdge: true, fixRightEdge: true, // 滑到資料最左/最右就不能再滑出空白區域
-        tickMarkFormatter: (time) => {
+        tickMarkFormatter: (time, type) => {
+          if (typeof time === "number") { // 分鐘K：換日的刻度寫日期，其他寫時間
+            const iso = new Date(time * 1000).toISOString();
+            return type <= 2 ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : iso.slice(11, 16);
+          }
           const [, m, d] = time.split("-");
           return `${parseInt(m, 10)}/${parseInt(d, 10)}`;
         },
@@ -252,7 +272,7 @@
       wickUpColor: cssVar("--up"), wickDownColor: cssVar("--down"),
     });
     candleSeries.setData(points.map((p) => ({
-      time: toBusinessDay(p.date), open: p.open, high: p.high, low: p.low, close: p.close,
+      time: pointTime(p), open: p.open, high: p.high, low: p.low, close: p.close,
     })));
     priceChartCandles = candleSeries;
     drawFib();
@@ -262,7 +282,7 @@
     });
     volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
     volumeSeries.setData(points.filter((p) => p.volume).map((p) => ({
-      time: toBusinessDay(p.date), value: p.volume,
+      time: pointTime(p), value: p.volume,
       color: hexAlpha(p.close >= p.open ? cssVar("--up") : cssVar("--down"), "66"),
     })));
 
@@ -272,7 +292,7 @@
       const line = chart.addSeries(LightweightCharts.LineSeries, {
         color: lineColors[s.key], lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
       });
-      line.setData(points.filter((p) => p[s.key] != null).map((p) => ({ time: toBusinessDay(p.date), value: p[s.key] })));
+      line.setData(points.filter((p) => p[s.key] != null).map((p) => ({ time: pointTime(p), value: p[s.key] })));
       maSeriesMap[s.key] = line;
     }
 
@@ -285,17 +305,18 @@
     };
     const bollUpperSeries = chart.addSeries(LightweightCharts.LineSeries, bollOpts);
     const bollLowerSeries = chart.addSeries(LightweightCharts.LineSeries, { ...bollOpts });
-    bollUpperSeries.setData(points.filter((p) => p.bollUpper != null).map((p) => ({ time: toBusinessDay(p.date), value: p.bollUpper })));
-    bollLowerSeries.setData(points.filter((p) => p.bollLower != null).map((p) => ({ time: toBusinessDay(p.date), value: p.bollLower })));
+    bollUpperSeries.setData(points.filter((p) => p.bollUpper != null).map((p) => ({ time: pointTime(p), value: p.bollUpper })));
+    bollLowerSeries.setData(points.filter((p) => p.bollLower != null).map((p) => ({ time: pointTime(p), value: p.bollLower })));
     priceChartBollSeries = { upper: bollUpperSeries, lower: bollLowerSeries };
 
     // 資料一次整批抓回來、整批畫上去（不是只畫使用者目前選的區間），接著只把「可視範圍」
     // 設到目前選取的區間——滾輪縮放、拖曳平移都在同一批已經畫好的資料上動作，
     // 不用重新要求伺服器，跟月/年按鈕一樣可以直接跳到對應範圍，是Yahoo股市那種
     // 「一次載入、區間內自由滑動縮放」的體驗。
-    applyVisibleMonths(state.months);
+    applyDefaultRange();
+    drawSignalMarks();
 
-    const pointByTime = new Map(points.map((p) => [toBusinessDay(p.date), p]));
+    const pointByTime = new Map(points.map((p) => [pointTime(p), p]));
     chart.subscribeCrosshairMove((param) => {
       if (!param.time || !param.point) { tooltip.style.display = "none"; return; }
       const p = pointByTime.get(param.time);
@@ -305,7 +326,8 @@
       tooltip.innerHTML = "";
       const dEl = document.createElement("div");
       dEl.className = "t-date";
-      dEl.textContent = p.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
+      dEl.textContent = p.time != null ? new Date(p.time * 1000).toISOString().slice(0, 16).replace("T", " ")
+        : p.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
       tooltip.appendChild(dEl);
 
       const ohlcRow = document.createElement("div");
@@ -339,7 +361,7 @@
         sw.className = "swatch";
         sw.style.background = `var(${s.cssVar})`;
         const label = document.createElement("span");
-        label.textContent = s.label;
+        label.textContent = maLabel(s);
         keyEl.append(sw, label);
         const valEl = document.createElement("span");
         valEl.className = "val";
@@ -378,7 +400,7 @@
       const w = entries[0].contentRect.width;
       if (w <= 0) return;
       chart.applyOptions({ width: w });
-      if (drawnHidden) { drawnHidden = false; applyVisibleMonths(state.months); }
+      if (drawnHidden) { drawnHidden = false; applyDefaultRange(); }
     });
     resizeObserver.observe(container);
     const originalRemove = chart.remove.bind(chart);
@@ -404,6 +426,7 @@
     try {
       const res = await fetch(`/api/history?code=${encodeURIComponent(code)}&months=${FETCH_ALL_MONTHS}`);
       const data = await res.json();
+      if (state.selectedCode !== code || state.viewMode !== "daily") return; // 使用者已經切到別的股票或週期
       const points = withMovingAverages(parseHistoryRows(data.rows || []));
 
       if (points.length) {
@@ -427,8 +450,8 @@
     state.selectedCode = null;
     state.selectedName = name;
     state.viewMode = "daily";
-    document.querySelectorAll(".ranges button").forEach((b) => b.classList.remove("active"));
-    document.querySelector(`.ranges button[data-months="${state.months}"]`)?.classList.add("active");
+    applyRangeButtons();
+    clearSignals();
     renderTiles();
 
     chartTitle.textContent = `${name} 走勢圖`;
@@ -497,7 +520,7 @@
     badge.textContent = alignText;
     panel.appendChild(badge);
 
-    // 近期低點（近 20 個交易日），作為出場停損參考
+    // 近期低點（近 20 個交易日）
     const lookback = points.slice(-20);
     const recentLow = Math.min(...lookback.map((p) => p.low ?? p.close));
 
@@ -512,6 +535,7 @@
       { label: "週線（5日均線）", value: fmtNum(ma5) },
       { label: "月線（20日均線）", value: fmtNum(ma20) },
       { label: "季線（60日均線）", value: fmtNum(ma60) },
+      { label: "近20日最低點", value: fmtNum(recentLow) },
       { label: "近5日籌碼傾向", value: chipBiasLabel(chipBias5) },
       { label: "近20日籌碼傾向", value: chipBiasLabel(chipBias20) },
     ];
@@ -570,26 +594,7 @@
       })
       .catch(() => { holderNote.textContent = "大戶（1,000張以上）持股人數：載入失敗"; });
 
-    // 進場／出場技術參考文字（條件式描述，非投資建議）
-    const note = document.createElement("div");
-    note.className = "note";
-    const supportRef = close > ma20 ? ma20 : ma60;
-    const supportLabel = close > ma20 ? "月線" : "季線";
-    const entryText = ma5 > ma20 && ma20 > ma60
-      ? `目前均線多頭排列，股價站上月線。技術面常見的參考做法是：拉回不破${supportLabel}（約 ${fmtNum(supportRef)} 元）視為偏多訊號延續，可作為進場觀察的參考位置；追價則需留意乖離過大拉回的風險。`
-      : `目前均線排列不是標準多頭（週線／月線／季線未呈現由上到下排列），若要參考進場，通常會等站上月線且均線轉為多頭排列後再觀察，而非現在追高。`;
-    const exitText = `技術面常見的出場／停損參考：① 收盤價跌破月線（約 ${fmtNum(ma20)} 元）；② 月線由上揚轉為走平或下彎；③ 跌破近 20 個交易日低點（約 ${fmtNum(recentLow)} 元）。三者任一出現，通常視為轉弱訊號，可作為停損或減碼的參考依據。`;
-    note.appendChild(document.createTextNode("進場參考："));
-    const p1 = document.createElement("p");
-    p1.style.margin = "4px 0 10px";
-    p1.textContent = entryText;
-    note.appendChild(p1);
-    note.appendChild(document.createTextNode("出場／停損參考："));
-    const p2 = document.createElement("p");
-    p2.style.margin = "4px 0 0";
-    p2.textContent = exitText;
-    note.appendChild(p2);
-    panel.appendChild(note);
+    // 進出場點改由上方的「進出場訊號」面板負責（02b_signals.js，規則有回測過），這裡不再另外寫一套說法
 
     const disclaimer = document.createElement("div");
     disclaimer.className = "disclaimer";
@@ -721,23 +726,38 @@
     chartMeta.appendChild(span);
   }
 
-  function selectStock(code, name) {
-    closeModal();
+  // keepList：從清單點進來的，關掉走勢圖要回到清單，才能一檔一檔看
+  function selectStock(code, name, keepList = false) {
+    if (!keepList) closeModal();
     state.selectedCode = code;
     state.selectedName = name;
     state.selectedIsIndex = false;
     state.selectedIndexKey = null;
     renderTiles();
     openChartModal();
+    applyRangeButtons();
+    clearSignals();
+    loadSignals(code);
+    showChartView();
+  }
+
+  // 依目前選的週期畫圖
+  function showChartView() {
+    if (!state.selectedCode) return;
     if (state.viewMode === "intraday") renderIntradayChart();
-    else loadChart(code);
+    else if (state.viewMode in TF_VISIBLE_BARS) renderTfChart();
+    else loadChart(state.selectedCode);
   }
 
   function applyRangeButtons() {
     document.querySelectorAll(".ranges button[data-months]").forEach((b) => {
       b.classList.toggle("active", parseInt(b.dataset.months, 10) === state.months);
     });
-    $("#intradayBtn").classList.remove("active");
+    const view = state.viewMode === "daily" ? "1d" : state.viewMode;
+    document.querySelectorAll("#chartTf button").forEach((b) => b.classList.toggle("active", b.dataset.tf === view));
+    $("#chartTf").style.display = state.selectedIsIndex ? "none" : ""; // 指數只有日K，也沒有進出場訊號
+    $("#signalToggle").closest("label").style.display = state.selectedIsIndex ? "none" : "";
+    $("#chartRanges").style.display = state.viewMode === "daily" ? "" : "none";
   }
 
   function switchToMonths(months) {
@@ -766,12 +786,15 @@
   // 邏輯——這就是Yahoo股市那種「一次載入、區間內自由滑動縮放」的體驗；月/年按鈕
   // 則是快速跳到對應範圍的捷徑，一樣不用重新打API（見 applyVisibleMonths）。
 
-  $("#intradayBtn").addEventListener("click", () => {
-    if (state.selectedIsIndex) return; // 指數目前不支援分時走勢
-    document.querySelectorAll(".ranges button").forEach((b) => b.classList.remove("active"));
-    $("#intradayBtn").classList.add("active");
-    state.viewMode = "intraday";
-    if (state.selectedCode) renderIntradayChart();
+  function switchTimeframe(tf) {
+    if (state.selectedIsIndex) return; // 指數目前只有日K
+    state.viewMode = tf === "1d" ? "daily" : tf;
+    applyRangeButtons();
+    renderSignals();
+    showChartView();
+  }
+  document.querySelectorAll("#chartTf button").forEach((btn) => {
+    btn.addEventListener("click", () => switchTimeframe(btn.dataset.tf));
   });
 
   $("#fibToggle").addEventListener("change", (e) => {
@@ -783,7 +806,7 @@
 
   $("#bollingerToggle").addEventListener("change", (e) => {
     state.showBollinger = e.target.checked;
-    if (state.viewMode !== "daily") return; // 分時走勢沒有布林通道可以切換
+    if (state.viewMode === "intraday") return; // 分時走勢沒有布林通道可以切換
     renderChartLegend();
     // 布林線早就畫好了，切換只是開關visible，不會把使用者目前縮放/平移的位置弄丟
     if (priceChartBollSeries) {

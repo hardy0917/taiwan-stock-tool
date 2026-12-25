@@ -51,6 +51,43 @@ API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量�
 - `run_live_signal`：日K會把「今天盤中還沒收盤」的即時報價併成臨時K棒，試算目前訊號
 - `scan_backtest_buy_signals`：批次掃描一組代碼（通常是觀察清單），**使用者輸入、沒有上限**——`server.py` 有加 150 檔上限，這裡本身也加了 60-120秒短TTL的 single-flight 結果快取（風險最高的端點之一，見下方架構重點）
 
+### `signals.py` — 個股進出場訊號
+日K／60分K／5分K 三個週期的規則、模擬進出場、目前狀態，走勢圖上方的訊號面板就是它。
+- `RULES`：每個週期的規則參數（進場、停損、出場）。**改了規則一定要重跑 `signal_backtest.py`**，頁面上的成績才會對
+- 只用收完的K棒判斷、下一根開盤成交；價格先還原除權息再算指標，顯示時換回實際價格
+- 時間一律「台灣時間當成 UTC」存成秒數，跟前端圖表的慣例一致
+- `get_signals(code)`：單檔完整結果（60 秒快取）；`get_signal_briefs(codes)`：觀察清單小標籤用，`server.py` 限 40 檔
+
+### `signal_backtest.py` — 訊號規則回測（開發時手動跑）
+`python signal_backtest.py --cache <資料夾>`，拿全部上市櫃股票、前後兩段分開驗收，對照組是「同樣環境、同樣出場、隨機進場」。
+結果寫進 `signal_stats.json`（進版控；打包 exe 時要跟 `static/` 一起放在同一層，不然頁面上不會有成績表）。三種結論：`pass`／`mixed`／`fail`，不要為了讓規則通過而去調參數或門檻。
+
+股票池一定要用全部股票再依「當時」的成交金額過濾。早期版本只挑現在最熱的 300 檔，日K 突破的成績被灌水成 +5.8%，
+換成全部股票是 +1.4%（現在熱門的股票，多半是後來漲很多的）。
+
+### `daily_store.py` — 全市場每日收盤行情
+`scan_data/quotes.db`（不進版控）。證交所 `MI_INDEX`、櫃買 `otc` 各一個請求就有當天全部股票，每天只要兩個請求。
+籌碼雷達的資料庫裡有的日子直接複製。`signals.load_series` 也用它補 Yahoo 還沒更新的最新日K（上市、上櫃都有）。
+
+### `signal_scan.py` — 今日進場訊號（全市場掃描）
+自己一條背景執行緒，每 15 分鐘看有沒有新的收盤資料，有才重掃（約 5 秒）；不放進 `scheduler`，因為第一次補資料要好幾分鐘，會卡住啟動。
+- 先用本機資料、放寬條件初篩，再用 `signals.py` 逐檔確認，所以清單一定跟個股頁一致
+- 改了 `RULES` 要檢查 `loose_hit` 有沒有跟著放寬，並把 `VERSION` 加一
+
+### `signal_track.py` — 名單的過去成績
+`signal_scan` 每次檢查完會呼叫 `safe_update(scan)`；有新的收盤資料才重算（約 100 檔、十幾秒），第一次往回補 60 天約 1 分鐘。
+- `scan_data/track.json` 是唯一不能重抓的資料：名單和當時的出場規則一起存，之後只更新損益，不改名單；檔案讀不懂時會丟例外，不會蓋掉
+- `live`（開始追蹤以後）和 `past`（往回補算）分開統計。規則是看過 `past` 那段行情才定的，不能拿來證明規則有效
+- 平均一定要把還沒出場的也算進去（停損的先出場，只算已出場會偏差）；對照組「同期隨便買」用 `quotes.db` 算
+- 網站沒開的日子用同一套規則補記，結果跟當天掃描一樣，但會標「補記」
+
+### `market_bottom.py` — 大盤底部訊號
+加權指數 5 個步驟（跌深、不再破底、帶量反攻、站回月線、站回季線）和歷史每次訊號之後的表現。
+籌碼旁證讀 `radar/data/cache.db`（唯讀），沒有資料庫就不顯示。
+
+### `sector_rotation.py` — 產業資金輪動
+從 `radar/data/cache.db` 算每個產業近 5 日法人買賣超、漲跌、成交值，40 個交易日的影格給泡泡圖播放；沒有資料庫回傳空清單。
+
 ### `holders.py` — 大戶持股
 集保股權分散表，每週五更新。本機累積快照，跟上一週比較增減。
 - `fetch_tdcc_holders`：抓當週 TDCC 公開資料
@@ -79,8 +116,12 @@ API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量�
 - `run_reversal_short_screener`：高點反轉黑K（衝高後拉回的早期轉弱訊號）
 - 三個函式都拆成 `run_X()`（快取包裝層）+ `_run_X_impl()`（實際運算），方便套用共用的快取邏輯
 
-### `news.py` — 重要新聞
-工商時報官網有反爬蟲擋掉直接抓取，改走 Google 新聞 RSS（`site:ctee.com.tw` 過濾），格式穩定。
+### `key_news.py` — 重點新聞
+四家媒體的 Google 新聞 RSS → 濾雜訊（`NOISE`）→ 對主題（`TOPICS`，對不到就丟）→ 標利多利空、相關股票 → 同一件事合併 → 依重要程度排序。
+四個來源之間要停 2 秒，一次全抓會被 Google 擋（429）。
+
+### `news.py` — 單一來源新聞
+工商時報官網有反爬蟲擋掉直接抓取，改走 Google 新聞 RSS（`site:ctee.com.tw` 過濾），格式穩定。現在只有籌碼雷達的個股頁在用。
 
 ### `chips.py` — 個股籌碼分析
 三大法人買賣超歷史、融資融券每日增減、價籌背離判斷。這支是全專案裡上游請求量最大、
@@ -120,7 +161,7 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 
 ## 前端
 
-`static/index.html` + `static/js/01_*.js` ~ `13_*.js`（+ `07b_`、`10b_` 補插的檔案）。
+`static/index.html` + `static/js/01_*.js` ~ `13_*.js`（+ `02b_`、`07b_` 這類補插的檔案）。
 這些 JS 檔案**不是獨立模組**——是同一個大 IIFE 拆開來方便維護，`01_core.js` 開頭 `(() => {`，
 `13_daily_watchlist_init.js` 結尾 `})()`，靠檔名字母排序串接回單一執行環境。
 `server.py` 的 `_build_js_bundle()` 在請求時把它們照順序串接成單一 `/app.js` 回應給瀏覽器。
@@ -129,6 +170,7 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 |---|---|
 | `01_core.js` | 共用工具（`$`、`escapeHtml`、`fmtNum`）、觀察清單、代碼自動完成、深淺色主題切換 |
 | `02_chart.js` | 走勢圖繪製、`selectStock`（選股票的統一入口） |
+| `02b_signals.js` | 進出場訊號：面板、K線上的箭頭與價位線、60分K／5分K 畫圖、觀察清單小標籤 |
 | `03_intraday_pattern.js` | 日內模式分析 |
 | `04_kline_pattern.js` | K棒型態分析面板 |
 | `05_backtest.js` | 策略回測面板 |
@@ -140,7 +182,12 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 | `10_short_screener.js` | 放空篩選面板 |
 | `10b_reversal_screener.js` | 高點反轉黑K選股面板 |
 | `11_sector_flow.js` | 產業資金流向表格 + 熱力圖（treemap 演算法也在這） |
-| `12_modal_nav_dispwatch.js` | 彈窗系統核心（`openModal`/`closeModal`/`modalStack`）、主選單各選項的動作、處置股回檔觀察、重要新聞 |
+| `11b_sector_rotation.js` | 資金輪動泡泡圖（`mountRotation`，首頁和彈窗共用）、首頁輪動／熱力圖切換 |
+| `11c_market_bottom.js` | 大盤底部訊號：首頁卡片與詳細彈窗 |
+| `11d_signal_scan.js` | 今日進場訊號：首頁橫條與清單彈窗 |
+| `11e_signal_track.js` | 名單的過去成績（同一個彈窗的第二個分頁） |
+| `12_modal_nav_dispwatch.js` | 彈窗系統核心（`openModal`/`closeModal`/`modalStack`）、主選單各選項的動作、處置股回檔觀察 |
+| `12a_key_news.js` | 重點新聞：首頁清單與彈窗 |
 | `12b_radar.js` | 籌碼雷達：選單裡的 `[data-radar]` 選項、走勢圖的「分點籌碼」，用 iframe 把 `/radar/` 的頁面放進彈窗 |
 | `12c_quant.js` | 走勢圖的「量化評估」面板 |
 | `12d_main_nav.js` | 主選單 5 個分類的開合與鍵盤操作、右上角搜尋框（建議清單共用 `01_core.js` 的 `attachStockSearch`） |

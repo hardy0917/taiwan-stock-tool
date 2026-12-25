@@ -316,42 +316,40 @@
     }
   }
 
-  // 首頁熱力圖的高度不用固定比例（vh），改成量實際剩下多少空間就用多少——
-  // 不管視窗大小、字型渲染差異，都保證整頁塞得進一個畫面，不用捲動。
-  function fitHomeTreemapHeight() {
-    if (!homeTreemapWrap) return;
-    const footer = document.querySelector("footer");
-    if (!footer) return;
-    // 先把熱力圖收到 0，量出「扣掉熱力圖本身，其他東西（header/nav/card padding/
-    // footer/body 下邊界）總共要佔多少高度」，剩下的空間才是熱力圖能用的高度。
-    // 這樣量出來的一定是實際數字，不用去猜每一層 padding/margin 各多少、也不會有
-    // 「改高度會影響量測結果」的循環依賴問題。這個 0px 狀態只存在於同一個同步的
-    // JS 執行過程中，瀏覽器不會真的畫出來，使用者不會看到閃爍。
-    homeTreemapWrap.style.height = "0px";
-    const bodyPaddingBottom = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
-    // getBoundingClientRect() 是相對「目前視窗」的位置，如果頁面當下剛好有捲動
-    // （例如上一輪算錯導致跑出捲軸），量出來的值會不準，所以要加回目前的捲動距離，
-    // 換算成「相對頁面最上面」的絕對位置，才不會因為捲動位置不同而算錯。
-    const footerBottomAbs = footer.getBoundingClientRect().bottom + window.scrollY;
-    const staticHeight = footerBottomAbs + bodyPaddingBottom;
-    const available = window.innerHeight - staticHeight - 16; // 16px 留白
-    homeTreemapWrap.style.height = `${Math.max(200, Math.min(620, available))}px`;
+  // 首頁不用固定比例（vh），改成量實際剩下多少空間就用多少：扣掉選單、指數列、頁尾之後
+  // 全部給首頁那一格，寬螢幕整頁塞得進一個畫面不用捲動；窄螢幕改成上下排，高度用 CSS 的預設值。
+  function fitHomeHeight() {
+    const grid = $("#homeGrid"), footer = document.querySelector("footer");
+    if (!grid || !footer) return;
+    if (window.innerWidth < 1000) { grid.style.height = ""; return; }
+    const top = grid.getBoundingClientRect().top + window.scrollY;
+    const footerStyle = getComputedStyle(footer);
+    const below = footer.offsetHeight + parseFloat(footerStyle.marginTop) + (parseFloat(getComputedStyle(document.body).paddingBottom) || 0);
+    grid.style.height = `${Math.max(560, Math.min(820, window.innerHeight - top - below - 8))}px`;
   }
-  let fitTreemapTimer = null;
+  let fitHomeTimer = null;
   window.addEventListener("resize", () => {
-    clearTimeout(fitTreemapTimer);
-    fitTreemapTimer = setTimeout(fitHomeTreemapHeight, 150);
+    clearTimeout(fitHomeTimer);
+    fitHomeTimer = setTimeout(() => { fitHomeHeight(); if (homeSectorView === "treemap") loadHomeTreemap(); }, 150);
   });
 
   function showSectorView(view) {
-    const views = { treemap: "#sectorTreemapView", today: "#sectorTodayView", heatmap: "#sectorHeatmapView" };
-    const btns = { treemap: "#sectorViewTreemapBtn", today: "#sectorViewTodayBtn", heatmap: "#sectorViewHeatmapBtn" };
+    const views = { rotation: "#sectorRotationView", treemap: "#sectorTreemapView", today: "#sectorTodayView", heatmap: "#sectorHeatmapView" };
+    const btns = { rotation: "#sectorViewRotationBtn", treemap: "#sectorViewTreemapBtn", today: "#sectorViewTodayBtn", heatmap: "#sectorViewHeatmapBtn" };
     for (const key of Object.keys(views)) {
       $(views[key]).style.display = key === view ? "" : "none";
       $(btns[key]).classList.toggle("active", key === view);
     }
     if (view === "heatmap" && !sectorHeatmapLoaded) { sectorHeatmapLoaded = true; loadSectorHeatmap(); }
+    if (view === "rotation" && !sectorRotationMounted) {
+      sectorRotationMounted = true;
+      mountRotation($("#sectorRotationView"), {
+        onEmpty: () => { $("#sectorRotationView").innerHTML = `<div class="empty">要先到「籌碼 → 隔日沖分點」按一次更新資料，才有產業資金輪動</div>`; },
+      });
+    }
   }
+  let sectorRotationMounted = false;
+  $("#sectorViewRotationBtn").addEventListener("click", () => showSectorView("rotation"));
   $("#sectorViewTreemapBtn").addEventListener("click", () => showSectorView("treemap"));
   $("#sectorViewTodayBtn").addEventListener("click", () => showSectorView("today"));
   $("#sectorViewHeatmapBtn").addEventListener("click", () => showSectorView("heatmap"));

@@ -12,3 +12,4 @@ dist/
 *.zip
 radar/data/
 radar/report/
+scan_data/
