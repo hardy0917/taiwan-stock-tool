@@ -24,7 +24,8 @@ import sector_flow
 import disposition
 import fundamentals
 import holders
-import news
+import key_news
+import market_bottom
 import screeners
 
 STATE_FILE = BASE_DIR / "scheduler_state.json"
@@ -51,7 +52,9 @@ _JOBS = [
     ("valuation", lambda: fundamentals.fetch_valuation(), 3600),
     ("material_info", lambda: fundamentals.fetch_material_info_feed(), 1800),
     ("holders", lambda: holders.get_holder_data(), 21600),
-    ("news", lambda: news.fetch_ctee_news(), 900),
+    ("key_news", lambda: key_news.fetch_key_news(
+        market_data.fetch_stock_directory(), market_data.fetch_stock_day_all()), 900),
+    ("market_bottom", lambda: market_bottom.get_market_bottom(), 300),
     ("screener_default", lambda: screeners.run_screener(
         boll_level_threshold=3.0, trend_days=10, long_term=False, min_trade_value=30_000_000), 1800),
     ("short_screener_default", lambda: screeners.run_short_screener(min_trade_value=10_000_000), 900),

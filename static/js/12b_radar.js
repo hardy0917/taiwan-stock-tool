@@ -64,6 +64,6 @@
 
   // 伺服器用 TST_RADAR=0 關掉這一區時，把按鈕藏起來
   fetch("/radar/api/status").then((r) => r.json()).then((s) => {
-    if (s.enabled === false) { document.body.classList.add("radar-off"); fitHomeTreemapHeight(); }
+    if (s.enabled === false) { document.body.classList.add("radar-off"); fitHomeHeight(); }
   }).catch(() => {});
 

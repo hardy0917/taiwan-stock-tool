@@ -9,6 +9,7 @@ backtest / holders / sector_flow / fundamentals / disposition / screeners），
 這支檔案只負責 HTTP 路由與伺服器啟動。
 """
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -33,12 +34,18 @@ from backtest import (
     optimize_strategy,
 )
 from sector_flow import build_sector_flow_heatmap, fetch_sector_stocks
+from sector_rotation import get_rotation
+from signals import get_signals, get_signal_briefs
+import signal_scan
+import signal_track
+from key_news import top_items, items_for_stock
 from fundamentals import fetch_fundamentals
 from screeners import run_screener, run_short_screener, run_reversal_short_screener, run_institutional_screener
 from chips import fetch_stock_institutional_and_margin_history, fetch_margin_detail, analyze_chip_divergence
 import scheduler
 from radar import web as radar_web
 
+MAX_SIGNAL_BRIEF_CODES = 40  # 觀察清單的訊號標籤，一檔要抓三個週期
 MAX_BACKTEST_SCAN_CODES = 150  # 使用者輸入、沒有上限的話是最容易被濫用來打爆上游的端點
 
 # 組好的 JS bundle 快取在記憶體裡，key 是所有原始檔案裡最新的修改時間——正式環境
@@ -371,6 +378,43 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(build_sector_flow_heatmap())
                 return
 
+            if parsed.path == "/api/sector_rotation":
+                self._send_json(get_rotation())
+                return
+
+            if parsed.path == "/api/market_bottom":
+                self._send_json(scheduler.get("market_bottom") or {"error": "大盤資料還沒準備好"})
+                return
+
+            if parsed.path == "/api/signal_scan":
+                scan = signal_scan.get_scan()
+                revenue, watched = scheduler.get("monthly_revenue") or {}, scheduler.get("disposition") or {}
+                for group in ("new", "recent"):  # 產業、處置股是別的排程在更新，送出去時才貼上
+                    scan[group] = [r | {"industry": r.get("industry") or (revenue.get(r["code"]) or {}).get("industry", ""),
+                                        "disposed": r["code"] in watched} for r in scan.get(group, [])]
+                groups = signal_track.get_report().get("groups") or {}
+                scan["track"] = {k: {x: g[x] for x in ("from", "to", "days", "rules")} for k, g in groups.items()}
+                self._send_json(scan)
+                return
+
+            if parsed.path == "/api/signal_track":
+                self._send_json(signal_track.get_report())
+                return
+
+            if parsed.path == "/api/signals":
+                code = qs.get("code", [""])[0].strip().upper()
+                if not re.fullmatch(r"[0-9A-Z]{4,7}", code):
+                    self._send_json({"error": "代號格式不對"}, 400)
+                    return
+                self._send_json(get_signals(code))
+                return
+
+            if parsed.path == "/api/signal_briefs":
+                codes = [c.strip().upper() for c in qs.get("codes", [""])[0].split(",")]
+                codes = [c for c in codes if re.fullmatch(r"[0-9A-Z]{4,7}", c)][:MAX_SIGNAL_BRIEF_CODES]
+                self._send_json({"data": get_signal_briefs(codes)})
+                return
+
             if parsed.path == "/api/sector_stocks":
                 industry = qs.get("industry", [""])[0].strip()
                 if not industry:
@@ -380,7 +424,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
             if parsed.path == "/api/news":
-                self._send_json({"data": scheduler.get("news", [])})
+                news = scheduler.get("key_news") or {}
+                code = qs.get("code", [""])[0].strip()
+                if code:  # 個股頁：提到這檔股票的重點新聞＋公司自己發的重大訊息
+                    self._send_json({"items": items_for_stock(news, code)[:6],
+                                     "material": (scheduler.get("material_info") or {}).get(code, [])[:5]})
+                    return
+                self._send_json({**{k: news.get(k) for k in ("scanned", "noise", "generated", "missing")},
+                                 "items": top_items(news)})
                 return
 
             if parsed.path == "/api/fundamentals":
@@ -452,6 +503,7 @@ def main():
         return
     print("正在預熱背景資料快取…")
     scheduler.start()
+    signal_scan.start()
     url = f"http://localhost:{PORT}"
     print(f"台股分析工具已啟動: {url}")
     print("按 Ctrl+C 停止伺服器（關閉這個視窗也會停止）")

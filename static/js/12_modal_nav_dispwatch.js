@@ -18,8 +18,8 @@
     if (sectorLoaded) loadSectorFlow();
     refreshQuotes();
     if (state.selectedCode) {
-      if (state.viewMode === "intraday") renderIntradayChart();
-      else loadChart(state.selectedCode);
+      loadSignals(state.selectedCode);
+      showChartView();
     }
   }
 
@@ -58,7 +58,7 @@
     }
     if (modalOverlay.classList.contains("open") && modalBody.firstElementChild
         && modalBody.firstElementChild !== contentEl) {
-      modalStack.push({ title: modalTitle.textContent, contentEl: modalBody.firstElementChild });
+      modalStack.push({ title: modalTitle.textContent, contentEl: modalBody.firstElementChild, scroll: modalBody.scrollTop });
       modalParking.appendChild(modalBody.firstElementChild);
     }
     modalTitle.textContent = title;
@@ -94,6 +94,7 @@
       modalTitle.textContent = prev.title;
       modalBody.appendChild(prev.contentEl);
       prev.contentEl.style.display = "block";
+      modalBody.scrollTop = prev.scroll; // 回到剛才看的位置
       return;
     }
 
@@ -110,7 +111,7 @@
     openModal("明日觀察清單", $("#dailyWatchlistCard"));
   }
   function openWatchlistModal() {
-    openModal("觀察清單", $("#watchlistCard"));
+    openModal("觀察清單", $("#watchlistCard"), loadSignalBriefs);
   }
   function openChartModal() {
     openModal("走勢圖", $("#chartCard"));
@@ -220,60 +221,6 @@
   }
   $("#toggleDispWatchBtn").addEventListener("click", openDispWatchModal);
   $("#navDispWatchBtn").addEventListener("click", openDispWatchModal);
-
-  // ---------- 重要新聞（工商時報，經 Google 新聞 RSS 彙整） ----------
-  const newsStatus = $("#newsStatus");
-  const newsList = $("#newsList");
-
-  function fmtNewsTime(pubDate) {
-    const d = new Date(pubDate);
-    if (Number.isNaN(d.getTime())) return "";
-    return d.toLocaleString("zh-TW", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-  }
-
-  async function loadNews() {
-    newsStatus.textContent = "載入中…";
-    newsStatus.style.display = "block";
-    newsList.innerHTML = "";
-    try {
-      const res = await fetch("/api/news");
-      const data = await res.json();
-      const rows = data.data || [];
-      if (!rows.length) {
-        newsStatus.textContent = "查無新聞，或來源暫時抓不到";
-        return;
-      }
-      newsStatus.style.display = "none";
-      for (const n of rows) {
-        const li = document.createElement("li");
-        const a = document.createElement("a");
-        a.href = n.link;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        const titleEl = document.createElement("span");
-        titleEl.className = "news-title";
-        titleEl.textContent = n.title;
-        const timeEl = document.createElement("span");
-        timeEl.className = "news-time";
-        timeEl.textContent = fmtNewsTime(n.pub_date);
-        a.append(titleEl, timeEl);
-        li.appendChild(a);
-        newsList.appendChild(li);
-      }
-    } catch (err) {
-      newsStatus.textContent = "載入失敗";
-      newsStatus.style.display = "block";
-      console.error(err);
-    }
-  }
-
-  let newsLoaded = false;
-  function openNewsModal() {
-    openModal("重要新聞", $("#newsCard"), () => {
-      if (!newsLoaded) { newsLoaded = true; loadNews(); }
-    });
-  }
-  $("#navNewsBtn").addEventListener("click", openNewsModal);
 
   // ---------- 產業成分股（點熱力圖格子跳出該產業所有股票，可選擇性掃描做多／做空訊號） ----------
   const sectorStocksStatus = $("#sectorStocksStatus");

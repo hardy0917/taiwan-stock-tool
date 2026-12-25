@@ -424,14 +424,13 @@
   .flow-bar-fill.neg { background: var(--down); right: 50%; }
   #sectorFlowBody tr { cursor: pointer; }
   #sectorFlowBody tr:hover { background: var(--chip-bg); }
-  #sectorViewTodayBtn.active, #sectorViewHeatmapBtn.active, #sectorViewTreemapBtn.active { background: var(--series-1); color: #fff; border-color: transparent; }
+  #sectorViewTodayBtn.active, #sectorViewRotationBtn.active, #sectorViewHeatmapBtn.active, #sectorViewTreemapBtn.active { background: var(--series-1); color: #fff; border-color: transparent; }
   .treemap-legend { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; font-size: 11px; color: var(--text-muted); flex-wrap: wrap; }
   .treemap-legend .chip { padding: 2px 8px; border-radius: 4px; font-weight: 600; font-variant-numeric: tabular-nums; color: #fff; }
   .treemap-wrap {
     position: relative; width: 100%; height: 460px; border-radius: 10px; overflow: hidden;
     background: #14141a; border: 1px solid var(--border);
   }
-  #homeTreemapCard .treemap-wrap { height: 300px; } /* 實際高度由 JS 量測剩餘空間後動態設定，這裡只是還沒跑 JS 前的預設值 */
   :root[data-theme="light"] .treemap-wrap { background: #1c1c22; }
   @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .treemap-wrap { background: #1c1c22; } }
   .treemap-cell {
@@ -452,17 +451,6 @@
   }
   .heatmap-table tr:hover .heatmap-industry { background: var(--chip-bg); }
 
-  /* news */
-  .news-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .news-list li { border-bottom: 1px solid var(--gridline); }
-  .news-list li:last-child { border-bottom: none; }
-  .news-list a {
-    display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
-    padding: 10px 4px; color: var(--text-primary); text-decoration: none; font-size: 13.5px;
-  }
-  .news-list a:hover { background: var(--chip-bg); }
-  .news-list .news-title { flex: 1; line-height: 1.5; }
-  .news-list .news-time { flex-shrink: 0; font-size: 11px; color: var(--text-muted); white-space: nowrap; }
   .heatmap-table .heatmap-cell { font-variant-numeric: tabular-nums; min-width: 46px; }
   .heatmap-table .heatmap-cell.empty-cell { color: var(--text-muted); }
 
@@ -566,6 +554,185 @@
   .quant-modal th, .quant-modal td:nth-child(3) { white-space: nowrap; }
   .quant-modal .num { text-align: right; font-variant-numeric: tabular-nums; }
   .quant-modal thead th { cursor: default; text-transform: none; }
+
+  /* 首頁：左邊產業資金、右邊大盤底部訊號＋重點新聞 */
+  #homeGrid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; height: 600px; }
+  #homeGrid .card { margin: 0; padding: 14px 16px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .home-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  #homeNewsCard { flex: 1; }
+  #homeNewsList { overflow-y: auto; min-height: 0; margin-right: -8px; padding-right: 8px; }
+  #homeTreemapView, #homeRotation { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #homeTreemapCard .treemap-wrap { flex: 1; height: auto; min-height: 220px; }
+  #homeSectorHint { font-size: 11.5px; color: var(--text-muted); margin: 6px 0 8px; }
+  @media (max-width: 999px) {
+    #homeGrid { grid-template-columns: minmax(0, 1fr); height: auto; }
+    #homeTreemapCard .treemap-wrap { flex: none; height: 340px; }
+    #homeNewsList { max-height: 420px; }
+  }
+  .seg { display: inline-flex; gap: 2px; background: var(--page); border: 1px solid var(--border); border-radius: 999px; padding: 3px; }
+  .seg button { border: none; background: transparent; border-radius: 999px; padding: 4px 11px; font-size: 12px; color: var(--text-secondary); }
+  .seg button.active { background: var(--surface-1); color: var(--text-primary); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+  .seg button:disabled { opacity: .5; cursor: not-allowed; }
+  .muted { color: var(--text-muted); }
+  .radar-off #homeViewRotation, .radar-off #sectorViewRotationBtn { display: none; } /* 公開版沒有籌碼雷達的資料庫，就沒有資金輪動 */
+  .scroll-x { overflow-x: auto; }
+
+  /* 產業資金輪動泡泡圖 */
+  .rot-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .rot-bar .rot-play { min-width: 76px; }
+  .rot-slider { flex: 1; min-width: 80px; accent-color: var(--series-1); }
+  .rot-date { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 46px; text-align: right; }
+  .rot-main { flex: 1; min-height: 0; display: flex; gap: 12px; }
+  .rot-plot { position: relative; flex: 1; min-width: 0; min-height: 300px; overflow: hidden; }
+  .rot-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .rot-grid { stroke: var(--gridline); stroke-width: 1; }
+  .rot-axis { stroke: var(--baseline); stroke-width: 1; }
+  .rot-tick { fill: var(--text-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .rot-corner { fill: var(--text-muted); font-size: 11px; }
+  .rot-bubble { fill-opacity: .62; stroke: var(--surface-1); stroke-width: 2; cursor: pointer; transition: fill-opacity .15s, fill .3s; }
+  .rot-bubble.dim { fill-opacity: .2; }
+  .rot-label { fill: var(--text-primary); font-size: 11.5px; font-weight: 600; paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; transition: opacity .2s; }
+  .rot-ring { fill: none; stroke: var(--text-primary); stroke-width: 1.5; }
+  .rot-trail { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 3 3; }
+  .rot-trail-dot { fill: var(--text-secondary); }
+  .rot-tip { position: absolute; display: none; pointer-events: none; z-index: 3; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.18); white-space: nowrap; }
+  .rot-tip .t { font-weight: 700; margin-bottom: 3px; }
+  .rot-tip .r { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
+  .rot-tip .k { color: var(--text-muted); }
+  .rot-side { width: 206px; flex: none; overflow-y: auto; }
+  .rot-side h4 { margin: 2px 0 3px; font-size: 12px; color: var(--text-secondary); }
+  .rot-side h4:not(:first-child) { margin-top: 10px; }
+  .rot-rank { display: grid; grid-template-columns: 74px 1fr 58px; align-items: center; gap: 6px; width: 100%; padding: 4px 5px; border-color: transparent; background: transparent; font-size: 12px; text-align: left; }
+  .rot-rank.active { background: var(--chip-bg); }
+  .rot-rank .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rot-rank .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
+  .rot-rank .track { height: 8px; }
+  .rot-rank .bar { display: block; height: 100%; border-radius: 0 4px 4px 0; transition: width .35s ease; }
+  .rot-rank .bar.pos { background: var(--up); } .rot-rank .bar.neg { background: var(--down); }
+  .rot-detail { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; min-height: 30px; margin-top: 6px; font-size: 12px; }
+  .rot-table { flex: 1; overflow: auto; max-height: 460px; }
+  #sectorRotationView .rot-plot { height: 440px; }
+  .stock-tag { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--chip-bg); border-color: transparent; color: var(--text-primary); }
+  .stock-tag:hover { border-color: var(--series-1); }
+  @media (max-width: 700px) {
+    .rot-main { flex-direction: column; } .rot-plot { height: 340px; flex: none; } .rot-side { width: auto; }
+    .rot-corner { font-size: 10px; }
+  }
+
+  /* 進出場訊號 */
+  .sig-chip { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; background: var(--chip-bg); color: var(--text-secondary); }
+  .sig-chip.big { font-size: 14px; padding: 5px 13px; }
+  .sig-chip.long { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); }
+  .sig-chip.short { background: color-mix(in srgb, var(--down) 18%, transparent); color: var(--down); }
+  .sig-chip.warn { background: rgba(237,161,0,.18); color: #8a6100; }
+  :root[data-theme="dark"] .sig-chip.warn, :root[data-theme="dark"] .verdict.mid { color: #eda100; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sig-chip.warn, :root:not([data-theme="light"]) .verdict.mid { color: #eda100; } }
+  .chart-switch { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  #signalPanel { display: none; margin-top: 12px; }
+  .sig-loading { font-size: 13px; color: var(--text-muted); padding: 10px 0; }
+  .sig-top { display: flex; align-items: flex-start; gap: 12px; }
+  .sig-top .sig-chip { flex: none; }
+  .sig-summary { margin: 3px 0 0; font-size: 14px; line-height: 1.6; }
+  .sig-tfs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .sig-tf { text-align: left; background: var(--page); padding: 8px 12px; border-radius: 9px; }
+  .sig-tf.active { border-color: var(--series-1); box-shadow: 0 0 0 1px var(--series-1) inset; }
+  .sig-tf .tf { display: block; font-size: 11.5px; color: var(--text-muted); margin-bottom: 4px; }
+  .sig-tf .line { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 13.5px; }
+  .sig-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+  .sig-level { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 8px; background: var(--page); border: 1px solid var(--border); border-radius: 9px; padding: 7px 12px; }
+  .sig-level .k { font-size: 12px; color: var(--text-secondary); }
+  .sig-level .v { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .sig-level .n { grid-column: 1 / -1; font-size: 11.5px; color: var(--text-muted); }
+  .sig-note { font-size: 12px; line-height: 1.65; color: var(--text-secondary); margin: 8px 0 0; }
+  .sig-note.muted { color: var(--text-muted); }
+  #signalDetail { display: none; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--gridline); }
+  #signalDetail .wide { grid-column: 1 / -1; }
+  .sig-block { min-width: 0; }
+  .sig-block h4, #bottomBody h4 { font-size: 13px; margin: 0 0 6px; }
+  .sig-block h4 .count { margin-left: 8px; font-weight: 500; font-size: 11.5px; color: var(--text-muted); }
+  .sig-checks { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+  .sig-checks li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--gridline); color: var(--text-secondary); }
+  .sig-checks li.ok { color: var(--text-primary); }
+  .sig-checks .mark { text-align: center; color: var(--text-muted); font-weight: 700; }
+  .sig-checks li.ok .mark { color: var(--series-1); }
+  .sig-checks .val { color: var(--text-muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .sig-stats { font-size: 12.5px; }
+  .sig-stats thead th { cursor: default; text-transform: none; letter-spacing: 0; padding: 6px 8px; }
+  .sig-stats thead th, .sig-stats tbody td { text-align: right; font-variant-numeric: tabular-nums; }
+  .sig-stats thead th:first-child, .sig-stats tbody td:first-child { text-align: left; }
+  .sig-stats tbody td.r { text-align: right; }
+  .sig-stats tbody td { padding: 6px 8px; white-space: nowrap; }
+  .sig-stats tbody td[rowspan] { vertical-align: middle; }
+  .sig-stats tbody td.up { color: var(--up); } .sig-stats tbody td.down { color: var(--down); }
+  .verdict { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--chip-bg); color: var(--text-secondary); }
+  .verdict.good { background: color-mix(in srgb, var(--series-1) 16%, transparent); color: var(--series-1); }
+  .verdict.mid { background: rgba(237,161,0,.18); color: #8a6100; }
+  .sig-block summary, #bottomBody summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 4px 0; }
+  .tile-sig { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; margin-top: 7px; }
+  @media (max-width: 700px) {
+    #signalDetail { grid-template-columns: minmax(0, 1fr); }
+    .sig-top { flex-direction: column; gap: 6px; }
+    .sig-tf { padding: 7px 8px; } .sig-tf .line { font-size: 12.5px; }
+  }
+
+  /* 今日進場訊號（全市場掃描） */
+  #homeScan { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; width: 100%; margin-bottom: 12px; padding: 9px 16px; border-radius: 12px; background: var(--surface-1); font-size: 13px; text-align: left; color: var(--text-primary); }
+  #homeScan .scan-count { color: var(--up); font-weight: 600; }
+  #homeScan .scan-name { background: var(--chip-bg); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+  #homeScan .go { margin-left: auto; color: var(--series-1); font-size: 12px; }
+  #scanBody h4 { font-size: 13px; margin: 18px 0 6px; }
+  .scan-table tbody tr { cursor: pointer; }
+  .scan-table tbody tr:hover { background: var(--chip-bg); }
+  .sig-stats.scan-table td:nth-child(2), .sig-stats.scan-table th:nth-child(2) { text-align: left; }
+  .scan-open { border: 0; background: transparent; padding: 2px 0; font-size: 13px; color: var(--text-primary); }
+  .scan-open .muted { margin-left: 6px; font-size: 11.5px; }
+  .scan-tag { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: rgba(237,161,0,.18); color: var(--text-primary); }
+  .scan-verdict { font-size: 12.5px; line-height: 1.7; color: var(--text-secondary); margin: 10px 0 0; }
+  .scan-verdict .verdict { margin-right: 8px; }
+  #homeScan .scan-bad { color: var(--text-secondary); background: rgba(237,161,0,.18); border-radius: 999px; padding: 1px 9px; font-size: 12px; }
+  #scanBody .sig-top { margin-top: 12px; }
+  .scan-warn .more, .sig-note .more { margin-left: 6px; padding: 0 4px; font-size: 12px; }
+  .track-plot { position: relative; }
+  #scanBody .seg { margin-bottom: 10px; }
+  .track-chart { height: 220px; }
+  .scan-warn { font-size: 12.5px; line-height: 1.6; margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(237,161,0,.14); }
+
+  /* 大盤底部訊號 */
+  .bottom-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .bottom-steps { list-style: none; display: flex; margin: 14px 0 0; padding: 0; }
+  .bottom-steps li { flex: 1; text-align: center; font-size: 11.5px; color: var(--text-muted); position: relative; }
+  .bottom-steps li + li::before { content: ""; position: absolute; top: 10px; right: 50%; width: 100%; height: 2px; background: var(--gridline); }
+  .bottom-steps li.ok + li::before { background: var(--series-1); }
+  .bottom-steps .dot { position: relative; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; margin: 0 auto 4px; border-radius: 50%; border: 2px solid var(--baseline); background: var(--surface-1); font-size: 11px; font-weight: 700; color: #fff; box-sizing: border-box; }
+  .bottom-steps li.ok .dot { background: var(--series-1); border-color: var(--series-1); }
+  .bottom-steps li.now .dot { border-color: #eda100; box-shadow: 0 0 0 3px rgba(237,161,0,.25); }
+  .bottom-steps li.ok .name, .bottom-steps li.now .name { color: var(--text-primary); }
+  .bottom-steps li.now .name { font-weight: 700; }
+  .bottom-steps.full { flex-direction: column; margin-top: 4px; }
+  .bottom-steps.full li { display: grid; grid-template-columns: 20px 1fr; column-gap: 10px; text-align: left; padding-bottom: 14px; font-size: 13px; }
+  .bottom-steps.full li + li::before { top: -36px; bottom: auto; right: auto; left: 9px; width: 2px; height: 40px; }
+  .bottom-steps.full .dot { margin: 0; grid-row: 1 / 3; }
+  .bottom-steps.full .detail { font-size: 12px; color: var(--text-secondary); }
+  #homeBottomBody .more, #homeNewsMore { align-self: flex-start; padding: 5px 0; font-size: 12px; color: var(--series-1); }
+  #homeBottomBody { font-size: 13px; }
+  #bottomBody h4 { margin: 18px 0 8px; }
+  .bottom-cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 24px; }
+  .bottom-chart { height: 240px; }
+  .bottom-legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+  .bottom-legend i { display: inline-block; width: 14px; height: 2px; margin-right: 5px; vertical-align: 3px; }
+  @media (max-width: 760px) { .bottom-cols { grid-template-columns: minmax(0, 1fr); } }
+
+  /* 重點新聞 */
+  .key-news { list-style: none; margin: 0; padding: 0; }
+  .key-news li { padding: 8px 0; border-bottom: 1px solid var(--gridline); }
+  .key-news li:last-child { border-bottom: 0; }
+  .kn-row { display: flex; gap: 8px; align-items: baseline; color: var(--text-primary); text-decoration: none; font-size: 13px; line-height: 1.5; }
+  a.kn-row:hover .kn-title { text-decoration: underline; }
+  .kn-tone { flex: none; font-size: 11.5px; font-weight: 700; }
+  .kn-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; margin-top: 3px; font-size: 11.5px; color: var(--text-muted); }
+  .kn-topic { flex: none; color: var(--text-secondary); background: var(--chip-bg); border-radius: 4px; padding: 1px 6px; font-size: 11px; }
+  #newsFilters { margin-bottom: 6px; }
+  #newsMeta { font-size: 11.5px; color: var(--text-muted); }
 </style>
 </head>
 <body>
@@ -587,8 +754,9 @@
     <div class="nav-group">
       <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-today">今日</button>
       <div class="nav-menu" id="navMenu-today">
+        <button type="button" id="navScanBtn"><span>今日進場訊號</span><small>全市場掃描，和過去名單的成績</small></button>
         <button type="button" id="navDailyWatchlistBtn"><span>明日觀察清單</span><small>選股高分股＋處置股回檔</small></button>
-        <button type="button" id="navNewsBtn"><span>重要新聞</span><small>工商時報，經 Google 新聞彙整</small></button>
+        <button type="button" id="navNewsBtn"><span>重點新聞</span><small>已濾掉雜訊，標出利多利空</small></button>
       </div>
     </div>
     <div class="nav-group">
@@ -620,6 +788,7 @@
       <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-market">市場</button>
       <div class="nav-menu" id="navMenu-market">
         <button type="button" id="navMarketBtn"><span>市場總覽</span><small>全市場個股收盤資料</small></button>
+        <button type="button" id="navBottomBtn"><span>大盤底部訊號</span><small>止跌、反攻到第幾步，過去準不準</small></button>
         <button type="button" id="navSectorBtn"><span>產業資金流向</span><small>各產業的成交值與漲跌</small></button>
         <button type="button" class="radar-nav" data-radar="sectors.html"><span>族群強度</span><small>產業強弱排行、近 20 天輪動</small></button>
         <button type="button" class="radar-nav" data-radar="bottom.html"><span>抄底雷達</span><small>相似行情之後上漲的比例</small></button>
@@ -643,14 +812,46 @@
   <span id="lastUpdated"></span>
 </div>
 
-<section class="card" id="homeTreemapCard">
-  <div class="row between" style="margin-bottom:8px">
-    <h2 style="margin:0">產業資金流向<span class="sector-date"></span></h2>
-    <span style="font-size:11px; color:var(--text-muted)">面積＝成交值・顏色＝漲跌幅・點格子看該產業成分股（詳細版在「市場 → 產業資金流向」）</span>
+<button type="button" id="homeScan"><b>今日進場訊號</b><span class="muted">載入中…</span></button>
+<div id="homeGrid">
+  <section class="card" id="homeTreemapCard">
+    <div class="row between">
+      <h2 style="margin:0">產業資金流向</h2>
+      <div class="seg" role="group" aria-label="切換圖表">
+        <button type="button" id="homeViewRotation">資金輪動</button>
+        <button type="button" id="homeViewTreemap">熱力圖</button>
+      </div>
+    </div>
+    <div id="homeSectorHint"></div>
+    <div id="homeRotation"></div>
+    <div id="homeTreemapView" style="display:none">
+      <div id="homeTreemapStatus" class="empty">載入中…</div>
+      <div class="row between"><div id="homeTreemapLegend" class="treemap-legend"></div><span class="sector-date muted" style="font-size:11.5px"></span></div>
+      <div id="homeTreemapWrap" class="treemap-wrap"></div>
+    </div>
+  </section>
+  <div class="home-side">
+    <section class="card" id="homeBottomCard">
+      <h2>大盤底部訊號</h2>
+      <div id="homeBottomBody">載入中…</div>
+    </section>
+    <section class="card" id="homeNewsCard">
+      <div class="row between" style="margin-bottom:4px">
+        <h2 style="margin:0">重點新聞</h2>
+        <button type="button" id="homeNewsMore" class="ghost">看全部 →</button>
+      </div>
+      <div id="homeNewsStatus" class="empty">載入中…</div>
+      <ul id="homeNewsList" class="key-news"></ul>
+    </section>
   </div>
-  <div id="homeTreemapStatus" class="empty">載入中…</div>
-  <div id="homeTreemapLegend" class="treemap-legend"></div>
-  <div id="homeTreemapWrap" class="treemap-wrap"></div>
+</div>
+
+<section class="card" id="scanCard" style="display:none">
+  <div id="scanBody"></div>
+</section>
+
+<section class="card" id="bottomCard" style="display:none">
+  <div id="bottomBody"></div>
 </section>
 
 <section class="card" id="dailyWatchlistCard" style="display:none">
@@ -704,16 +905,28 @@
       <div id="chartTitle">走勢圖</div>
       <div id="chartMeta">從觀察清單或下方列表點選一檔股票</div>
     </div>
-    <div class="chart-periods ranges">
-      <button id="intradayBtn" data-view="intraday">今日走勢</button>
-      <button data-months="1">1個月</button>
-      <button data-months="3" class="active">3個月</button>
-      <button data-months="6">6個月</button>
-      <button data-months="12">1年</button>
-      <button data-months="60">5年</button>
+    <div class="chart-switch">
+      <div class="chart-periods ranges" id="chartRanges" role="group" aria-label="顯示區間">
+        <button data-months="1">1個月</button>
+        <button data-months="3" class="active">3個月</button>
+        <button data-months="6">6個月</button>
+        <button data-months="12">1年</button>
+        <button data-months="60">5年</button>
+      </div>
+      <div class="chart-periods" id="chartTf" role="group" aria-label="K線週期">
+        <button data-tf="intraday">今日走勢</button>
+        <button data-tf="5m">5分K</button>
+        <button data-tf="60m">60分K</button>
+        <button data-tf="1d" class="active">日K</button>
+      </div>
     </div>
   </div>
+  <div id="signalPanel"></div>
   <div class="chart-tools">
+    <label class="chart-tools-check" title="進＝規則的進場點，出＝出場點和那一筆的損益，弱＝跌破前低的轉弱提醒">
+      <input type="checkbox" id="signalToggle" checked>
+      進出場訊號
+    </label>
     <label class="chart-tools-check">
       <input type="checkbox" id="bollingerToggle">
       布林通道（20,2）
@@ -736,6 +949,7 @@
     <div id="tooltip"></div>
   </div>
   <div id="chartLegend"></div>
+  <div id="signalDetail"></div>
   <div id="analysisPanel"></div>
 </section>
 
@@ -747,6 +961,7 @@
   <div id="sectorFlowContent" style="display:none">
     <div class="row" style="gap:8px; margin: 4px 0 10px">
       <button id="sectorViewTreemapBtn" class="active" type="button">🔥 熱力圖</button>
+      <button id="sectorViewRotationBtn" type="button">資金輪動</button>
       <button id="sectorViewTodayBtn" type="button">單日排行</button>
       <button id="sectorViewHeatmapBtn" type="button">20日趨勢</button>
       <button id="refreshSectorBtn" style="margin-left:auto">重新整理</button>
@@ -759,6 +974,7 @@
       <div id="sectorTreemapLegend" class="treemap-legend"></div>
       <div id="sectorTreemapWrap" class="treemap-wrap"></div>
     </div>
+    <div id="sectorRotationView" style="display:none"></div>
     <div id="sectorTodayView" style="display:none">
       <p style="font-size:11.5px; color:var(--text-muted); margin:0 0 10px">
         <span class="sector-date"></span>以「成交值加權漲跌幅」代表資金集中流入／流出的方向：數值越高代表資金越往該產業集中，越低代表資金流出該產業。點列可直接帶入下方選股的產業別篩選。
@@ -1139,12 +1355,11 @@
 </section>
 
 <section class="card" id="newsCard" style="display:none">
-  <div class="row between" style="margin-bottom:8px">
-    <h2 style="margin:0">重要新聞</h2>
-    <span style="font-size:11px; color:var(--text-muted)">來源：工商時報（經 Google 新聞彙整，因官網會擋伺服器端直接抓取）</span>
-  </div>
+  <div id="newsMeta" style="margin-bottom:8px"></div>
+  <div class="row chips" id="newsFilters"></div>
   <div id="newsStatus" class="empty">載入中…</div>
-  <ul id="newsList" class="news-list"></ul>
+  <ul id="newsList" class="key-news"></ul>
+  <p class="sig-note muted">來源：工商時報、經濟日報、鉅亨網、MoneyDJ（經 Google 新聞彙整）。利多利空是用標題關鍵字判斷的，可能看錯，請點進原文確認。</p>
 </section>
 
 <section class="card" id="sectorStocksCard" style="display:none">
