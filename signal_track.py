@@ -6,6 +6,7 @@
 - 對照組「同期隨便買」：同一天開盤，把當時符合成交金額門檻的股票每檔都買一樣多，抱到同一天。
 - 還沒出場的也用最新收盤算進平均。停損的通常比較早出場，只算已經出場的會比實際差。
 - 隔天一開盤就鎖漲停、整天只有一個價位的，當作買不到，不算成績。
+- 超跌反彈另外標上「訊號那天是不是在 0050 低點爆量後 20 天內」（e50），兩組成績分開算。只是分組，不影響名單和進出場。
 
 分成兩組，不能混在一起看：
   live  開始追蹤那天以後。規則先定好才發生的行情，這才算驗證。中間網站沒開的日子，下次打開會補記。
@@ -20,6 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import daily_store
+import market_bottom
 import signal_scan
 import signals as sg
 
@@ -30,6 +32,7 @@ COST = sg.TIMEFRAMES["1d"]["cost"]
 MIN_BARS = sg.WARMUP + 5
 RETRY, MAX_TRIES = 1800, 5     # 有股票沒抓到時隔 30 分鐘再試，試 5 次就算了
 SPAN = 30               # 同一段時間的訊號會一起漲跌，每 30 天併成一組（跟 signal_backtest.CLUSTER 一樣）
+LABEL_DAYS = 5          # 標示在最近幾個交易日內還會更新（剛收盤時 0050 成交值可能還不完整），之後就固定
 MIN_PICKS, MIN_SPANS = 30, 4   # 少於 30 筆、或還不到 4 組就不下結論
 
 _lock = threading.Lock()
@@ -175,6 +178,26 @@ def add_baseline(picks, data):
             p["base"] = p["path"][-1][2]
 
 
+def label(book):
+    """標上 e50：True 符合、False 不符合、None 還不知道。回傳有沒有改到。"""
+    recent = set(sorted(book["days"])[-LABEL_DAYS:])
+    todo = [p for p in book["picks"] if p["rule"] == signal_scan.REBOUND and (p.get("e50") is None or p["date"] in recent)]
+    if not todo:
+        return False
+    try:
+        windows = market_bottom.get_surge_windows()
+    except Exception as e:
+        print(f"[signal_track] 0050 標示稍後再補: {e}")
+        return False
+    changed = False
+    for p in todo:
+        ok = windows.get(p["date"], (None,))[0]
+        if ok is not None and p.get("e50") != ok:
+            p["e50"] = ok
+            changed = True
+    return changed
+
+
 # ---------- 成績 ----------
 
 def _mean(a):
@@ -230,6 +253,18 @@ def curve(picks):
     return [[d, round(a * UNIT / 100), round(b * UNIT / 100), n] for d, (a, b, n) in total.items()]
 
 
+def by_rule(picks):
+    """每條規則的成績；超跌反彈再分成符合、不符合 0050 條件兩組。"""
+    out = []
+    for name in sorted({p["rule"] for p in picks}):
+        mine = [p for p in picks if p["rule"] == name]
+        row = {"name": name, **summarize(mine)}
+        if name == signal_scan.REBOUND:
+            row["split"] = [{"e50": ok, **summarize([p for p in mine if p.get("e50") is ok])} for ok in (True, False)]
+        out.append(row)
+    return out
+
+
 def build_report(book):
     out = {"start": book["start"], "updated": book["updated"], "unit": UNIT, "failed": len(book["failed"]), "skipped": len(book["skipped"]), "groups": {}}
     trading = sorted(book["days"])
@@ -239,7 +274,7 @@ def build_report(book):
         rows = []
         for p in sorted(picks, key=lambda p: (p["date"], p["state"] == "done", p.get("pct") or 0), reverse=True):
             row = {k: p.get(k) for k in ("date", "code", "name", "industry", "rule", "state", "entry_date", "entry", "exit_date",
-                                         "price", "stop", "why", "pct", "base", "bars")}
+                                         "price", "stop", "why", "pct", "base", "bars", "e50")}
             row["why"] = sg.exit_label(p.get("why"), p.get("pct"))
             nxt = following.get(p["date"])
             # 隔天開盤後才記下來的：那天網站沒開，當下其實看不到這份名單
@@ -248,8 +283,7 @@ def build_report(book):
         out["groups"][name] = {"from": min((d for d in trading if keep(d)), default=None),
                                "to": max((d for d in trading if keep(d)), default=None),
                                "days": sum(keep(d) for d in trading), "summary": summarize(picks), "curve": curve(picks), "picks": rows,
-                               "rules": [{"name": r, **summarize([p for p in picks if p["rule"] == r])}
-                                         for r in sorted({p["rule"] for p in picks})]}
+                               "rules": by_rule(picks)}
     return out
 
 
@@ -342,6 +376,9 @@ def update(scan):
     if only is None or only:
         _retry["at"] = time.time()
         _run(book, scan["date"], only)
+        save(book)
+        changed = True
+    if label(book):
         save(book)
         changed = True
     if changed or not _state["report"]:

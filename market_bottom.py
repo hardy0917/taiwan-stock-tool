@@ -108,6 +108,26 @@ def features(s, money=None):
     return f
 
 
+def surge_windows(s, f):
+    """每個交易日收盤時，是不是在 0050 低點爆量後 SURGE_FRESH 個交易日內：{YYYY-MM-DD: (符合嗎, 上次爆量日, 過了幾天)}。
+    當天的 0050 成交值還沒有、前面也沒有爆量時，符合與否是 None（還不知道）。"""
+    iso = [time.strftime("%Y-%m-%d", time.gmtime(t)) for t in s["t"]]
+    out, last = {}, None
+    for i, day in enumerate(iso):
+        if f["surge"][i]:
+            last = i
+        ok = last is not None and i - last <= SURGE_FRESH
+        out[day] = (ok or (None if f["ratio"][i] is None else False), None if last is None else iso[last],
+                    None if last is None else i - last)
+    return out
+
+
+def get_surge_windows():
+    """給名單成績和回測用：全部歷史的 surge_windows。"""
+    s = fetch_index()
+    return surge_windows(s, features(s, fetch_e50_money()))
+
+
 def first_of_each(idx):
     """連續幾天都符合的只算一次（取第一天），不然同一次大跌會被重複計算。"""
     out = []
@@ -181,6 +201,9 @@ def surge_now(s, f, money, start):
         text = [f"這波下跌還沒有在低點爆量（要到平常的 {SURGE} 倍）。{day(latest)} 是平常的 {f['ratio'][latest]:.1f} 倍。"]
     out["text"] = "".join(text)
     by_day = lambda j: money.get(s["t"][j] // 86400)
+    # 名單上的「符合 0050 條件」標示用，只需要最近幾天
+    out["windows"] = [[d, *w] for d, w in list(surge_windows(s, f).items())[-15:]]
+    out["window_days"] = SURGE_FRESH
     out["bars"] = [[s["t"][j], round(by_day(j) / 1e8, 1), f["surge"][j]] for j in range(max(60, i - 119), i + 1) if by_day(j)]
     return out
 

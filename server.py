@@ -392,6 +392,7 @@ class Handler(BaseHTTPRequestHandler):
                 for group in ("new", "recent"):  # 產業、處置股是別的排程在更新，送出去時才貼上
                     scan[group] = [r | {"industry": r.get("industry") or (revenue.get(r["code"]) or {}).get("industry", ""),
                                         "disposed": r["code"] in watched} for r in scan.get(group, [])]
+                signal_scan.add_e50(scan, (scheduler.get("market_bottom") or {}).get("surge"))
                 groups = signal_track.get_report().get("groups") or {}
                 scan["track"] = {k: {x: g[x] for x in ("from", "to", "days", "rules")} for k, g in groups.items()}
                 self._send_json(scan)
