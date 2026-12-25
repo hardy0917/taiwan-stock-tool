@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>台股分析工具</title>
+<meta name="description" content="在自己電腦上執行的台股分析工具。每個選股方法都用過去的資料測過，賺的賠的都列出來。">
+<meta property="og:title" content="台股分析工具">
+<meta property="og:description" content="每個選股方法都用過去的資料測過，賺的賠的都列出來。">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230d7a56' d='M0 16h16v16H0z'/%3E%3Cpath fill='%23c9302c' d='M16 0h16v16H16z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@500;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#121212);--soft:light-dark(#f1f1ef,#1c1c1b);--ink:light-dark(#141414,#f3f3f1);--mute:light-dark(#5c5b57,#aeada7);--line:light-dark(#d9d8d3,#353532);
+--up:light-dark(#c9302c,#b52b28);--down:light-dark(#0d7a56,#0b6a4b);--upt:light-dark(#c9302c,#f07f7a);--downt:light-dark(#0b7050,#3cc08f)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "IBM Plex Sans","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.25;margin:0;font-weight:900;text-wrap:balance}
+h1{font-size:clamp(31px,4.6vw,52px);line-height:1.18}
+h2{font-size:clamp(26px,3.2vw,38px)}
+h3{font-size:clamp(21px,2.1vw,26px)}
+p{margin:0;text-wrap:pretty}
+a{color:inherit;text-underline-offset:3px}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--upt);outline-offset:3px}
+.band{padding:clamp(48px,6vw,88px) max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+.lead{max-width:40em;margin-top:14px;font-size:17px;color:var(--mute)}
+.up{color:var(--upt)}.down{color:var(--downt)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:0 max(5vw,16px)}
+nav .in{display:flex;align-items:center;gap:clamp(14px,2vw,28px);height:56px}
+nav b{margin-right:auto;font-weight:900;white-space:nowrap}
+nav a{text-decoration:none;white-space:nowrap;font-size:15px;padding:12px 0}
+nav a:hover{text-decoration:underline}
+.top{padding:clamp(32px,4vw,56px) max(5vw,16px) clamp(24px,3vw,36px)}
+.top .in{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px 56px;align-items:end}
+.top .lead{margin-top:0}
+.act{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:700;border:2px solid var(--ink)}
+.btn.o{background:none;color:var(--ink)}
+.btn:hover{opacity:.85}
+/* 主圖：零軸兩邊，右上紅＝賺、左下綠＝賠 */
+.map{display:grid;grid-template-columns:1fr 1fr}
+.map>div{padding-block:18px}
+.map h2{font-size:17px;font-weight:700;margin-bottom:8px}
+.nm{padding-left:max(5vw,16px);padding-right:18px;text-align:right}
+.map .neg.nm{padding:18px max(5vw,16px) 18px 18px;text-align:left}
+.fu{background:var(--up);color:#fff}.fd{background:var(--down);color:#fff}
+.fu h2{padding-left:18px}.fd h2{padding-right:18px;text-align:right}
+.row{height:38px;display:flex;align-items:center;position:relative}
+.nm .row{justify-content:flex-end;gap:10px;font-weight:500;line-height:1.3}
+.map .neg.nm .row{justify-content:flex-start;flex-direction:row-reverse;justify-content:flex-end}
+.row small{font-size:13px;color:var(--mute);font-weight:400;white-space:nowrap}
+.rg{position:absolute;height:4px;background:#fff9;top:17px}
+.dot{position:absolute;width:12px;height:12px;border-radius:50%;background:#fff;top:13px;margin-left:-6px}
+.vl{position:absolute;white-space:nowrap;font-weight:700;font-size:15px;top:6px}
+.cap{font-size:14px;color:var(--mute);padding-top:16px;padding-bottom:0}
+.cap .in{max-width:1240px}
+/* 三個方法 */
+.m{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px clamp(28px,5vw,72px);padding-top:clamp(36px,4vw,56px);margin-top:clamp(36px,4vw,56px);border-top:2px solid var(--ink)}
+.m svg{display:block;width:100%;height:auto;background:var(--soft)}
+.m .note{font-size:13px;color:var(--mute);margin-top:6px}
+.m ol{margin:16px 0 0;padding-left:1.3em}.m li{margin:5px 0}
+.big{display:flex;flex-wrap:wrap;gap:6px 32px;margin:18px 0 6px}
+.big div{line-height:1.3}.big b{display:block;font-size:34px;font-weight:700}
+.big span{font-size:14px;color:var(--mute)}
+.bars{margin-top:20px}
+.bars h4{margin:0 0 6px;font-size:15px}
+.b{display:grid;grid-template-columns:9.4em minmax(0,1fr);gap:2px 12px;align-items:center;font-size:14px;margin:12px 0}
+.b>span{grid-row:span 2;line-height:1.4}
+.b i{display:flex;align-items:center;gap:8px;height:22px;font-style:normal;white-space:nowrap}
+.b i::before{content:"";width:calc(var(--w)*.62);height:100%;background:var(--c,var(--up));flex:none}
+.b i.r{--c:light-dark(#b9b8b2,#5d5c58)}.b i.l{--c:var(--down)}
+.w{margin-top:16px;padding:12px 16px;background:var(--soft);font-size:15px}
+/* 停用 */
+.off{background:var(--down);color:#fff}
+.off .lead{color:#fffd}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px clamp(24px,4vw,56px);margin-top:36px}
+.off .n{font-size:clamp(36px,4.4vw,54px);font-weight:700;line-height:1.1;margin:10px 0 6px}
+.how{background:var(--soft)}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px clamp(28px,5vw,72px);margin-top:32px}
+dl{margin:0}dt{font-weight:700;margin-top:18px}dt:first-child{margin-top:0}dd{margin:2px 0 0;color:var(--mute)}
+.g2 h3{margin-bottom:14px}
+/* 功能：照工具的選單排 */
+.menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:28px 24px;margin-top:32px}
+.menu h3{font-size:20px;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+.menu p{margin-top:12px;line-height:1.45;font-weight:700}
+.menu small{display:block;font-size:14px;font-weight:400;color:var(--mute);line-height:1.5}
+.go{background:light-dark(#141414,#1c1c1b);color:#f3f3f1}
+.go .lead,.go dd,.go .s{color:#b9b8b2}
+.go pre{margin:10px 0 0;padding:14px 16px;background:#000;overflow-x:auto;font:14px/1.8 ui-monospace,Consolas,monospace}
+.go .btn{background:#f3f3f1;color:#141414;border-color:#f3f3f1}
+.go .s{font-size:15px;margin-top:10px}
+footer{font-size:14px;color:var(--mute)}
+footer.band{padding-block:36px 48px}
+footer p+p{margin-top:10px}
+@media(max-width:900px){.top .in,.m,.g2{grid-template-columns:minmax(0,1fr)}.menu{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){nav a:not(.k){display:none}.b{grid-template-columns:7.6em minmax(0,1fr)}.b i::before{width:calc(var(--w)*.55)}}
+@media(max-width:860px){.map{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.nm{padding-right:10px}.map .neg.nm{padding-left:10px}.row{height:54px}.nm .row,.map .neg.nm .row{flex-direction:column-reverse;justify-content:center;gap:0;align-items:flex-end;font-size:15px}.map .neg.nm .row{align-items:flex-start}
+.rg{top:14px}.dot{top:10px}.vl{top:24px;font-size:14px}.fu .vl{left:18px!important}.fd .vl{right:18px!important}.fu h2{padding-left:18px}}
+@media(max-width:400px){.menu{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav><div class="in"><b>台股分析工具</b><a href="#rules">選股規則</a><a href="#how">怎麼測的</a><a href="#features">功能</a><a class="k" href="#install">安裝</a><a class="k" href="{{REPO}}">GitHub</a></div></nav>
+<main>
+<header class="top"><div class="in">
+  <h1>選股方法先測過，賺的賠的都列出來</h1>
+  <div><p class="lead">一個在自己電腦上執行的台股分析工具。用過去幾年的資料測每一套規則，會賺的留下，會賠的停用，或只拿來參考。</p>
+  <div class="act"><a class="btn" href="#install">安裝方式</a><a class="btn o" href="#rules">看選股規則</a></div></div>
+</div></header>
+<section aria-label="各方法平均每筆報酬">
+  <div class="map">{{MAP}}</div>
+  <div class="band cap"><div class="in">每個點是一段測試期間的平均每筆報酬，已扣手續費和證交稅，放空沒有算借券費。各方法抱的天數不同，不能直接相加或換算成年報酬。60 分 K 放空和 5 分 K 放空也測過，都沒有通過。</div></div>
+</section>
+
+<section class="band" id="rules"><div class="in">
+  <h2>目前主要用的三個方法</h2>
+  <p class="lead">都是收盤後看條件，隔天開盤才進場。圖是畫出來的示意，不是真實股票。</p>
+
+  <article class="m"><div>
+    {{SVG_DISPOSAL}}
+    <p class="note">示意圖。處置股是短期漲跌太劇烈，被交易所限制交易方式的股票。</p>
+  </div><div>
+    <h3>處置股做多</h3>
+    <ol><li>股票被處置後，先看兩個交易日。</li><li>這兩天漲不到 5%，第 2 天的量又低於 20 日均量，第 3 天開盤買。</li><li>賺 10% 就賣；沒碰到，處置最後一天收盤前賣。</li></ol>
+    {{BARS_DISPOSAL}}
+    <p class="w">{{NOTE_DISPOSAL}}</p>
+  </div></article>
+
+  <article class="m"><div>
+    {{SVG_PAIR}}
+    <p class="note">示意圖。大盤跌的時候，放空那邊賺的可以補買進那邊賠的。</p>
+  </div><div>
+    <h3>處置股一多一空</h3>
+    <ol><li>買進：符合上面條件的處置股。</li><li>放空：同產業裡走勢最像的 10 檔中，最近 20 天最弱的一檔。</li><li>兩邊金額一樣，處置最後一天一起出場。</li></ol>
+    {{BARS_PAIR}}
+    <p class="w">{{NOTE_PAIR}}</p>
+  </div></article>
+
+  <article class="m"><div>
+    {{SVG_REVENUE}}
+    <p class="note">示意圖。四個條件要同時成立才進場。</p>
+  </div><div>
+    <h3>營收強勢股做多</h3>
+    <ol><li>大盤在季線上，外資台指期的未平倉部位也在近 60 天的上半部。</li><li>月營收創 12 個月新高，年增超過 20%，股價離一年高點不到 3%。</li><li>賺 10% 賣，賠 15% 停損，最多抱 40 個交易日。</li></ol>
+    {{BARS_REVENUE}}
+    <p class="w">{{NOTE_REVENUE}}</p>
+  </div></article>
+</div></section>
+
+<section class="band off"><div class="in">
+  <h2>測過會賠，所以停用</h2>
+  <p class="lead">這三個方法原本就在工具裡。測完發現會賠，選單上標了「已停用」，名單也不再自動跑出來。</p>
+  <div class="g3">{{OFF}}</div>
+</div></section>
+
+<section class="band how" id="how"><div class="in">
+  <h2>怎麼測，還有哪些不能信</h2>
+  <div class="g2"><div><h3>測試方法</h3><dl>
+    <dt>找規則和驗證用不同的期間</dt><dd>三個主要方法用 2022～2025/6 找規則，再拿 2018～2021 和 2025/7 以後的資料驗證。</dd>
+    <dt>跟「隨便買」比</dt><dd>同一天隨便買一檔，用一樣的賣法。贏過它才算有用，不是只看勝率。</dd>
+    <dt>用全部上市櫃股票</dt><dd>只排除成交太少的，不挑現在熱門的股票來測，那樣成績會虛高。</dd>
+    <dt>買不到的不算</dt><dd>隔天開盤就接近漲停的，當作買不到，不放進成績。</dd>
+  </dl></div><div><h3>已知的限制</h3><dl>{{LIMITS}}</dl></div></div>
+</div></section>
+
+<section class="band" id="features"><div class="in">
+  <h2>裡面有什麼</h2>
+  <p class="lead">照工具的選單排。點任何一檔股票，都能打開日 K、60 分 K、5 分 K 的走勢圖，上面標出進場、停損和出場的位置。</p>
+  <div class="menu">{{MENU}}</div>
+</div></section>
+
+<section class="band go" id="install"><div class="in">
+  <h2>安裝到自己的電腦</h2>
+  <p class="lead">工具只在你的電腦上跑，不用註冊，也不用付費資料或 API 金鑰。這個網站只有介紹，沒有即時股價和個股名單。</p>
+  <div class="g2"><div><h3>完整版</h3>
+    <p class="s">需要 Python（在 3.11 測試過）和 Git。Windows、macOS、Linux 都可以用。</p>
+<pre>git clone {{REPO}}.git
+cd taiwan-stock-tool
+python -m pip install -r radar/requirements.txt
+python server.py</pre>
+    <p class="s">接著用瀏覽器打開 http://localhost:8787。第一次用策略選股，要先到「籌碼 → 隔日沖分點」準備資料，大約 1 小時；之後每天更新只要幾分鐘。</p>
+    <div class="act"><a class="btn" href="{{REPO}}">到 GitHub 看原始碼</a></div>
+  </div><div><h3>Windows 免安裝版</h3>
+    <p class="s">解壓縮後點兩下就能開，不用裝 Python。這是 2026/9/25 的舊版，沒有策略選股、今日進場訊號和籌碼雷達，要用請裝完整版。</p>
+    <div class="act"><a class="btn" href="{{REPO}}/releases">下載免安裝版</a></div>
+    <h3 style="margin-top:36px">使用前要知道</h3>
+    <p class="s">資料由你的電腦直接向證交所、櫃買中心、Yahoo 等網站讀取，僅供個人使用。要轉載或拿去商業使用，請先看各網站的使用條款。</p>
+  </div></div>
+</div></section>
+</main>
+<footer class="band"><div class="in">
+  <p>這個工具和網站只整理過去的統計，不是投資建議，也不保證以後一樣。買賣前請自己判斷，盈虧自負。</p>
+  <p>跟證交所、櫃買中心、期交所、Yahoo 和各券商都沒有合作或隸屬關係。成績統計到 {{ASOF}}。</p>
+</div></footer>
+</body>
+</html>

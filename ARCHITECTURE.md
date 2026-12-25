@@ -155,6 +155,10 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 - `quant.py`：全市場因子排名＋風險＋波動區間，連同驗證結果寫成 `quant.json`；估值和月營收在查詢時才從 `scheduler` 拿
 - `templates/`：各頁範本，資料以 JSON 塞進 `/*__DATA__*/null`；`static/theme.css`、`theme.js` 讓配色跟主站的深／淺色一致
 
+### `homepage/` — 公開的介紹網站（GitHub Pages，`gh-pages` 分支）
+- `python homepage/build.py` 讀回測結果檔產生 `homepage/dist/index.html`，加 `--deploy` 會推到 `gh-pages`；只推 `master` 不會更新網站。重跑回測後要再部署一次
+- **只放規則和彙總統計，不放股價、個股代號、名單或新聞**：證交所、Yahoo 等來源的條款不准未經同意轉載。工具本身也不要直接架成公開網站
+
 ### `server.py` — HTTP 路由與啟動
 - `do_GET`：所有 `/api/*` 路由，Class A（全市場共用）資料改讀 `scheduler.get(...)`，
   Class B（任意股票代碼）資料維持 on-demand 抓取（但底層都有 single-flight + 流量閥保護）
