@@ -28,6 +28,7 @@
     --ma5:            #2a78d6;
     --ma20:           #4a3aa7;
     --ma60:           #eb6834;
+    --surge:          #c98500;
     --fib:            #9a6700;
     --up:             #d03b3b;
     --down:           #0ca30c;
@@ -47,6 +48,7 @@
     --ma5:            #3987e5;
     --ma20:           #9085e9;
     --ma60:           #d95926;
+    --surge:          #eda100;
     --fib:            #d9a441;
     --up:             #e66767;
     --down:           #1baf7a;
@@ -67,6 +69,7 @@
       --ma5:            #3987e5;
       --ma20:           #9085e9;
       --ma60:           #d95926;
+      --surge:          #eda100;
       --fib:            #d9a441;
       --up:             #e66767;
       --down:           #1baf7a;
@@ -718,8 +721,15 @@
   #bottomBody h4 { margin: 18px 0 8px; }
   .bottom-cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0 24px; }
   .bottom-chart { height: 240px; }
+  .bottom-chart.with-bars { height: 320px; }
+  .surge-line { margin: 12px 0 0; font-size: 12px; color: var(--text-secondary); }
+  .surge-line b { margin-right: 8px; font-weight: 600; color: var(--text-primary); }
+  .surge-line b.hit::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--surge); }
+  #bottomBody .surge-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
   .bottom-legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
   .bottom-legend i { display: inline-block; width: 14px; height: 2px; margin-right: 5px; vertical-align: 3px; }
+  .bottom-legend { flex-wrap: wrap; }
+  .bottom-legend i.bar { width: 8px; height: 10px; border-radius: 2px; vertical-align: -1px; }
   @media (max-width: 760px) { .bottom-cols { grid-template-columns: minmax(0, 1fr); } }
 
   /* 重點新聞 */

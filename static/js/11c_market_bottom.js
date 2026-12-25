@@ -3,6 +3,7 @@
     none: { chip: "不用找底", cls: "idle" },
     falling: { chip: "還在破底", cls: "short" },
     watch: { chip: "還沒有底部訊號", cls: "warn" },
+    panic: { chip: "可能接近底部", cls: "warn" },
     signal: { chip: "底部訊號成立", cls: "long" },
     trend: { chip: "趨勢轉多", cls: "long" },
   };
@@ -34,6 +35,11 @@
       const head = make("div", "bottom-head");
       head.append(make("span", `sig-chip big ${st.cls}`, st.chip), make("span", "muted", `離高點 ${fmtNum(d.drop_now, 1)}%`));
       box.append(head, bottomSteps(d, false));
+      if (d.surge) {
+        const line = make("p", "surge-line");
+        line.append(make("b", d.surge.hit ? "hit" : null, "0050 低點爆量"), document.createTextNode(d.surge.short));
+        box.appendChild(line);
+      }
       const next = d.stage === "none" ? null : d.steps.find((s) => !s.ok);
       box.appendChild(make("p", "sig-note", next ? `卡在「${next.name}」：${next.detail}` : d.text));
       const btn = make("button", "ghost more", "看判斷依據和過去準不準 →");
@@ -56,8 +62,8 @@
     if (bottomChart) { bottomChart.remove(); bottomChart = null; }
     el.innerHTML = "";
     const chart = LightweightCharts.createChart(el, {
-      width: el.clientWidth, height: 240,
-      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
+      width: el.clientWidth, height: el.clientHeight,
+      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted"), panes: { separatorColor: cssVar("--gridline"), enableResize: false } },
       grid: { vertLines: { visible: false }, horzLines: { color: cssVar("--gridline") } },
       rightPriceScale: { borderColor: cssVar("--border") },
       timeScale: {
@@ -84,6 +90,14 @@
       time: day(x.t), position: "belowBar", shape: "arrowUp", color: x.broke ? cssVar("--text-muted") : cssVar("--up"),
       text: x.broke ? "訊號（後來失敗）" : "底部訊號",
     })));
+    if (d.surge) {
+      const money = chart.addSeries(LightweightCharts.HistogramSeries, {
+        priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "custom", minMove: 1, formatter: (v) => `${fmtNum(v, 0)}億` },
+      }, 1);
+      money.setData(d.surge.bars.map(([t, v, hit]) => ({ time: day(t), value: v, color: cssVar(hit ? "--surge" : "--baseline") })));
+      chart.panes()[0].setStretchFactor(3);
+      chart.panes()[1].setStretchFactor(1);
+    }
     chart.timeScale().fitContent();
   }
 
@@ -98,13 +112,21 @@
     const cols = make("div", "bottom-cols");
     const left = make("div");
     left.append(make("h4", null, "走到哪一步"), bottomSteps(d, true));
+    if (d.surge) {
+      const s = d.surge;
+      const title = make("h4", "surge-title", "另一個訊號：0050 低點爆量");
+      const [chip, cls] = d.stage === "none" ? ["用不到", "idle"] : s.fresh ? ["最近出現", "warn"] : s.hit ? ["這波出現過", ""] : ["還沒出現", ""];
+      title.appendChild(make("span", `sig-chip ${cls}`, chip));
+      left.append(title, make("p", "sig-note", s.text));
+    }
     const right = make("div");
     right.appendChild(make("h4", null, `加權指數 ${fmtNum(d.close, 0)}（${sigTime(d.t, "1d")} 收盤，${signed(d.chg, 2)}）`));
-    const chartEl = make("div", "bottom-chart");
+    const chartEl = make("div", "bottom-chart" + (d.surge ? " with-bars" : ""));
     right.appendChild(chartEl);
     const legend = make("div", "bottom-legend");
-    for (const [v, t] of [["--series-1", "加權指數"], ["--ma20", "月線"], ["--ma60", "季線"]]) {
-      const i = make("span"), sw = make("i");
+    for (const [v, t, kind] of [["--series-1", "加權指數"], ["--ma20", "月線"], ["--ma60", "季線"],
+      ...(d.surge ? [["--baseline", "0050 成交值", "bar"], ["--surge", "低點爆量", "bar"]] : [])]) {
+      const i = make("span"), sw = make("i", kind);
       sw.style.background = `var(${v})`;
       i.append(sw, document.createTextNode(t));
       legend.appendChild(i);
@@ -160,6 +182,53 @@
     w2.appendChild(t2);
     det.appendChild(w2);
     det.open = true;
+    box.appendChild(det);
+    if (d.surge_record) renderSurgeRecord(box, d.surge_record);
+  }
+
+  // 0050 低點爆量：有爆量和沒爆量的日子放在一起比
+  function renderSurgeRecord(box, r) {
+    const [hit, quiet] = r.rows;
+    box.appendChild(make("h4", null, "「0050 低點爆量」過去準不準"));
+    const t1 = make("table", "sig-stats");
+    t1.innerHTML = "<thead><tr><th>大跌中的這些日子</th><th>次數</th><th>20 天後平均</th><th>60 天後平均</th><th>60 天後上漲比例</th><th>之後再跌超過 10%</th></tr></thead>";
+    const b1 = make("tbody");
+    for (const x of r.rows) {
+      const tr = make("tr");
+      tr.append(make("td", null, x.name), make("td", null, String(x.d60.n)));
+      if (x.d60.n) {
+        tr.append(make("td", directionClass(x.d20.avg), signed(x.d20.avg)), make("td", directionClass(x.d60.avg), signed(x.d60.avg)),
+          make("td", null, `${x.d60.win}%`), make("td", null, `${x.deep} 次`));
+      } else for (let i = 0; i < 4; i++) tr.appendChild(make("td", "muted", "—"));
+      b1.appendChild(tr);
+    }
+    t1.appendChild(b1);
+    const w1 = make("div", "scroll-x");
+    w1.appendChild(t1);
+    box.appendChild(w1);
+    if (hit.d60.n && quiet.d60.n) {
+      const { recent } = r;
+      box.appendChild(make("p", "sig-note",
+        `${r.since} 年以來，創新低又爆量之後 20 天平均 ${signed(hit.d20.avg)}，沒爆量的是 ${signed(quiet.d20.avg)}。`
+        + (recent.hit.n && recent.quiet.n ? `不過 ${recent.from} 年以後 60 天的差距比較小（${signed(recent.hit.avg)} 比 ${signed(recent.quiet.avg)}），而且只有 ${recent.hit.n} 次，還不能當成定論。` : "")
+        + `爆量也常常早到：${hit.d60.n} 次裡有 ${hit.deep} 次後來又再跌一成以上。過去的大底大約一半沒有爆量，所以沒爆量不代表不是底。`));
+    }
+    const det = make("details");
+    det.appendChild(make("summary", null, `${r.since} 年以來每一次 0050 低點爆量`));
+    const t2 = make("table", "sig-stats");
+    t2.innerHTML = "<thead><tr><th>第一天</th><th>是平常的幾倍</th><th>加權指數</th><th>20 天後</th><th>60 天後</th><th>60 天內最多再跌</th></tr></thead>";
+    const b2 = make("tbody");
+    const cell = (v) => (v == null ? make("td", "muted", "還沒到") : make("td", directionClass(v), signed(v)));
+    for (const x of r.past) {
+      const tr = make("tr");
+      tr.append(make("td", null, sigTime(x.t, "1d")), make("td", null, `${fmtNum(x.ratio, 1)} 倍`), make("td", null, fmtNum(x.close, 0)), cell(x.d20), cell(x.d60),
+        make("td", null, x.worse == null ? "還沒到" : `${fmtNum(Math.abs(x.worse), 1)}%${x.done ? "" : "（還沒滿 60 天）"}`));
+      b2.appendChild(tr);
+    }
+    t2.appendChild(b2);
+    const w2 = make("div", "scroll-x");
+    w2.appendChild(t2);
+    det.append(w2, make("p", "sig-note", "連續幾天爆量，或 20 個交易日內又爆量，都算同一次，從第一天開始算。"));
     box.appendChild(det);
   }
 

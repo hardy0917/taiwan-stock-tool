@@ -6,7 +6,14 @@
 而且成交量比前一天大。這個條件每次都拿全部歷史重算一遍，過去出現後 20／60 天的結果、
 之後又破底的比例都會列出來；2003～2011 和 2012 以後分開算，因為兩段的結果差很多。
 
-只用標準函式庫；大盤日K 來自 Yahoo（2003 年以前沒有成交量，不列入統計）。
+另一個獨立的訊號是「0050 低點爆量」：大跌中、大盤正在創 60 天新低，而 0050 成交值衝到平常（前 60 個
+交易日平均）的 2.5 倍以上，代表恐慌賣壓集中出來。它不是步驟之一，因為大約一半的底部沒有爆量；
+也常常早到，所以只說「可能接近底部」。門檻 2～4 倍、用平均或中位數、看 60 或 120 天，方向都一樣；
+但樣本只有十幾次，而且 60 天的差距有一大部分來自 2008 年（一路破底、0050 都沒爆量），2012 年以後差距比較小。
+
+只用標準函式庫；大盤日K 來自 Yahoo（2003 年以前沒有成交量，不列入統計）。0050 的歷史成交值
+放在 e50_money.csv（2003-06 到 2026-12-24 的證交所成交金額；Yahoo 2011 年和 2025 年以後有些日子差很多，
+會改變結果），之後的日子用 Yahoo 補，最近三個月再用證交所的數字蓋過去。
 """
 import sqlite3
 import time
@@ -14,12 +21,17 @@ import time
 import signals as sg
 from app_core import BASE_DIR, fetch_json
 
+E50_FILE = BASE_DIR / "e50_money.csv"
 RADAR_DB = BASE_DIR / "radar" / "data" / "cache.db"
 DROP = -0.10          # 從 120 天高點算起，跌超過這麼多才算「大跌」
 LOW_WINDOW = 60       # 低點取近 60 個交易日
 RALLY_DAYS = (3, 15)  # 低點之後第幾天到第幾天的反攻才算數（太早多半只是跌深反彈）
 RALLY_PCT = 0.015
 ERAS = (("2003～2011 年", 2003, 2012), ("2012 年以後", 2012, 2100))
+SURGE = 2.5           # 0050 成交值是平常的幾倍才算爆量
+SURGE_BASE = 60       # 「平常」＝前 60 個交易日的平均
+SURGE_GAP = 20        # 20 個交易日內的爆量算同一次，統計只取第一天
+SURGE_FRESH = 20      # 爆量後這麼多個交易日內，才拿來當「可能接近底部」的提醒
 
 
 def fetch_index():
@@ -30,7 +42,52 @@ def fetch_index():
     return {k: a[:n] for k, a in s.items()}
 
 
-def features(s):
+def fetch_e50_money():
+    """0050 每天的成交值（元），{日期編號: 成交值}。用成交值不用張數，因為 2025 年 6 月一股拆成四股。"""
+    out = {}
+    if E50_FILE.exists():
+        for line in E50_FILE.read_text(encoding="utf-8").splitlines()[1:]:
+            day, million = line.split(",")
+            out[sg.day_number(day)] = float(million) * 1e6
+    last = max(out, default=0)
+    try:
+        data = fetch_json("https://query1.finance.yahoo.com/v8/finance/chart/0050.TW?interval=1d&range=5y", ttl=1800)
+        r = data["chart"]["result"][0]
+        q = r["indicators"]["quote"][0]
+        for t, close, vol in zip(r["timestamp"], q["close"], q["volume"]):
+            day = (t + 8 * 3600) // 86400
+            if day > last and close and vol:
+                out[day] = close * vol
+    except Exception:
+        pass
+    # 最近三個月用證交所的數字蓋過去：Yahoo 偶爾缺一天，收盤後也常常晚一兩天才更新
+    now = time.gmtime(time.time() + 8 * 3600)
+    for back in range(3):
+        y, m = divmod(now.tm_year * 12 + now.tm_mon - 1 - back, 12)
+        try:
+            d = fetch_json("https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
+                           f"?date={y}{m + 1:02d}01&stockNo=0050&response=json", ttl=86400 if back else 1800)
+            for row in d.get("data") or []:
+                yy, mm, dd = row[0].split("/")
+                out[sg.day_number(f"{int(yy) + 1911}-{mm}-{dd}")] = float(row[2].replace(",", ""))
+        except Exception:
+            continue
+    return out
+
+
+def surge_ratios(s, money):
+    """每個大盤交易日的 0050 成交值是平常的幾倍；沒有資料的日子放 None。"""
+    days = sorted(money)
+    at = {d: k for k, d in enumerate(days)}
+    out = []
+    for t in s["t"]:
+        k = at.get(t // 86400)
+        out.append(None if k is None or k < SURGE_BASE
+                   else money[days[k]] / (sum(money[d] for d in days[k - SURGE_BASE:k]) / SURGE_BASE))
+    return out
+
+
+def features(s, money=None):
     c, h, l, v = s["c"], s["h"], s["l"], s["v"]
     n = len(c)
     high = [max(h[max(0, i - 119):i + 1]) for i in range(n)]
@@ -44,7 +101,88 @@ def features(s):
     f["rally"] = [
         i > 120 and f["drop"][i] <= DROP and RALLY_DAYS[0] <= i - low_at[i] <= RALLY_DAYS[1]
         and c[i] / c[i - 1] - 1 > RALLY_PCT and v[i] > v[i - 1] > 0 for i in range(n)]
+    f["ratio"] = surge_ratios(s, money or {})
+    # 大跌中、當天或前一天剛創 60 天新低
+    f["at_low"] = [i > 120 and f["drop"][i] <= DROP and i - low_at[i] <= 1 for i in range(n)]
+    f["surge"] = [f["at_low"][i] and (f["ratio"][i] or 0) >= SURGE for i in range(n)]
     return f
+
+
+def first_of_each(idx):
+    """連續幾天都符合的只算一次（取第一天），不然同一次大跌會被重複計算。"""
+    out = []
+    for i in idx:
+        if not out or i - out[-1] > SURGE_GAP:
+            out.append(i)
+    return out
+
+
+def near_surge(f, i):
+    """反攻日 i 的那個低點，前 5 天到反攻日之間有沒有 0050 低點爆量。"""
+    return any(f["surge"][max(0, f["low_at"][i] - 5):i + 1])
+
+
+def surge_record(s, f, sigs):
+    """有爆量和沒爆量放在一起比：先比創新低的日子，再比帶量反攻的日子。"""
+    c, l, n = s["c"], s["l"], len(s["c"])
+    known = [i for i in range(n) if f["ratio"][i] is not None]
+    if not known:
+        return None
+    fwd = lambda i, k: (c[i + k] / c[i] - 1) * 100 if i + k < n else None
+    worse = lambda i: min(0.0, (min(l[i + 1:i + 61]) / c[i] - 1) * 100) if i + 1 < n else None
+    lows = [i for i in known if f["at_low"][i]]
+    rallies = [x["i"] for x in sigs if f["ratio"][x["i"]] is not None]
+    surges = first_of_each([i for i in lows if f["surge"][i]])
+    # 對照組要排除爆量後 20 天內的日子，不然同一次大跌會兩邊都算到
+    quiet = first_of_each([i for i in lows if not any(f["surge"][max(0, i - SURGE_GAP):i + 1])])
+    rows = []
+    for name, idx in (("創新低，0050 有爆量", surges),
+                      ("創新低，0050 沒爆量", quiet),
+                      ("帶量反攻，低點有爆量", [i for i in rallies if near_surge(f, i)]),
+                      ("帶量反攻，低點沒爆量", [i for i in rallies if not near_surge(f, i)])):
+        idx = [i for i in idx if i + 60 < n]  # 滿 60 天的才算，不然兩欄的次數會對不起來
+        rows.append({"name": name, "d20": _stat([fwd(i, 20) for i in idx]), "d60": _stat([fwd(i, 60) for i in idx]),
+                     "worse": _stat([worse(i) for i in idx]), "deep": sum(worse(i) <= -10 for i in idx)})
+    rnd = lambda x: None if x is None else round(x, 1)
+    past = [{"t": s["t"][i], "ratio": round(f["ratio"][i], 1), "close": round(c[i]), "d20": rnd(fwd(i, 20)),
+             "d60": rnd(fwd(i, 60)), "worse": rnd(worse(i)), "done": i + 60 < n} for i in surges]
+    late = lambda idx: _stat([fwd(i, 60) for i in idx if time.gmtime(s["t"][i]).tm_year >= ERAS[1][1]])
+    return {"since": time.gmtime(s["t"][known[0]]).tm_year, "rows": rows, "past": past[::-1],
+            "recent": {"from": ERAS[1][1], "hit": late(surges), "quiet": late(quiet)}}
+
+
+def surge_now(s, f, money, start):
+    """這一波下跌（從高點 start 到現在）0050 有沒有低點爆量，和畫成交值用的資料。"""
+    c, l, i = s["c"], s["l"], len(s["c"]) - 1
+    if not any(r is not None for r in f["ratio"][-SURGE_BASE:]):
+        return None
+    day = lambda j: time.strftime("%m/%d", time.gmtime(s["t"][j]))
+    hits = [j for j in range(start, i + 1) if f["surge"][j]]
+    low_i, latest = f["low_at"][i], next(j for j in range(i, -1, -1) if f["ratio"][j] is not None)
+    out = {"hit": bool(hits), "fresh": bool(hits) and i - hits[-1] <= SURGE_FRESH, "need": SURGE,
+           "today": round(f["ratio"][latest], 1), "today_t": s["t"][latest], "days": [
+               {"t": s["t"][j], "ratio": round(f["ratio"][j], 1)} for j in hits]}
+    if hits:
+        a = hits[-1]
+        after = min(l[a + 1:], default=c[a])
+        out["short"] = f"最近一次 {day(a)}，是平常的 {f['ratio'][a]:.1f} 倍"
+        text = [f"這波下跌有 {len(hits)} 天在低點爆量，{out['short']}。" if len(hits) > 1
+                else f"這波下跌 {day(a)} 在低點爆量，是平常的 {f['ratio'][a]:.1f} 倍。"]
+        if a < i:
+            worse = f"最多再跌 {(1 - after / c[a]) * 100:.1f}%" if after < c[a] else "沒有再低於當天收盤"
+            text.append(f"那天之後大盤{worse}，現在比那天{'高' if c[i] >= c[a] else '低'} {abs(c[i] / c[a] - 1) * 100:.1f}%。")
+        first = hits[0]
+        if a - first > 1 and min(l[first + 1:]) / c[first] - 1 <= -0.05:
+            text.append(f"但第一次爆量在 {day(first)}，後來最多又跌了 {abs(min(l[first + 1:]) / c[first] - 1) * 100:.0f}%，爆量常常早到。")
+        if low_i > a + 1 and f["ratio"][low_i] is not None:
+            text.append(f"{day(low_i)} 再創新低那天只有平常的 {f['ratio'][low_i]:.1f} 倍，沒有爆量。")
+    else:
+        out["short"] = f"這波還沒出現，{day(latest)} 是平常的 {f['ratio'][latest]:.1f} 倍"
+        text = [f"這波下跌還沒有在低點爆量（要到平常的 {SURGE} 倍）。{day(latest)} 是平常的 {f['ratio'][latest]:.1f} 倍。"]
+    out["text"] = "".join(text)
+    by_day = lambda j: money.get(s["t"][j] // 86400)
+    out["bars"] = [[s["t"][j], round(by_day(j) / 1e8, 1), f["surge"][j]] for j in range(max(60, i - 119), i + 1) if by_day(j)]
+    return out
 
 
 def past_signals(s, f):
@@ -122,8 +260,8 @@ def extra_evidence(high_day):
     return out
 
 
-def analyze(s, evidence=True):
-    f = features(s)
+def analyze(s, evidence=True, money=None):
+    f = features(s, money)
     c, i = s["c"], len(s["c"]) - 1
     low_i, high = f["low_at"][i], f["high"][i]
     since_low, low = i - low_i, s["l"][low_i]
@@ -164,8 +302,19 @@ def analyze(s, evidence=True):
     else:
         stage, title, text = "falling", "還在破底，沒有底部訊號", "低點還在往下移，這時候抄底等於接刀子，先等不再破底。"
     sigs = past_signals(s, f)
+    hi_i = max(range(max(0, i - 119), i + 1), key=lambda j: s["h"][j])
+    surge, record = surge_now(s, f, money or {}, hi_i), surge_record(s, f, sigs)
+    if surge and stage == "none":
+        surge["short"] = f"大盤沒有大跌，現在用不到（目前是平常的 {surge['today']} 倍）"
+        surge["text"] = surge["short"] + "。"
+    if surge and surge["fresh"] and stage in ("watch", "falling"):
+        stage, title = "panic", "0050 低點爆量，可能接近底部"
+        text = ("大盤創新低時 0050 成交值衝高，通常是恐慌賣壓集中出來。過去這種日子之後的表現比較好，但常常早到，"
+                "後面還可能再跌一段。先當成提醒，等不再破底、帶量反攻再確認。")
+    elif surge and stage == "signal" and near_surge(f, rallies[0]):
+        text += "這次低點附近 0050 也有爆量，過去這種反攻的表現比沒爆量的好。"
     last = sigs[-1] if sigs else None
-    if stage in ("watch", "falling") and last and i - last["i"] <= 60 and last["broke"]:
+    if stage in ("watch", "falling", "panic") and last and i - last["i"] <= 60 and last["broke"]:
         text += f"（{day(last['i'])} 出現過一次底部訊號，但後來又跌破低點，那次是失敗的。）"
     out = {
         "stage": stage, "title": title, "text": text, "t": s["t"][i], "close": round(c[i], 2),
@@ -174,13 +323,16 @@ def analyze(s, evidence=True):
         "rsi": round(f["rsi"][i]), "rsi_min": round(rsi_min), "bias": round(bias[-1] * 100, 1), "bias_min": round(min(bias) * 100, 1),
         "chart": [[s["t"][j], round(c[j]), round(f["ma20"][j]), round(f["ma60"][j])] for j in range(max(60, i - 119), i + 1)],
         "past": [{k: v for k, v in x.items() if k != "i"} for x in sigs[-12:]][::-1],
-        "record": track_record(s, sigs), "evidence": [],
+        "record": track_record(s, sigs), "surge": surge, "surge_record": record, "evidence": [],
     }
     if evidence:
-        hi_i = max(range(max(0, i - 119), i + 1), key=lambda j: s["h"][j])
         out["evidence"] = extra_evidence(time.strftime("%Y-%m-%d", time.gmtime(s["t"][hi_i])))
     return out
 
 
 def get_market_bottom():
-    return analyze(fetch_index())
+    try:
+        money = fetch_e50_money()
+    except Exception:  # 抓不到 0050 時，其他步驟照樣能看
+        money = {}
+    return analyze(fetch_index(), money=money)
