@@ -2,7 +2,7 @@
   // 用 iframe 是因為那幾頁有自己的樣式和 ECharts 圖表，直接塞進來會跟主站的 table/button 樣式互相干擾。
   const RADAR_TITLES = {
     "index.html": "隔日沖分點雷達", "bottom.html": "抄底雷達",
-    "pairs.html": "同族群多空配對", "sectors.html": "族群強度排行", "strategy.html": "策略選股",
+    "pairs.html": "多空配對（舊版，已停用）", "sectors.html": "族群強度排行", "strategy.html": "策略選股",
   };
 
   function radarFrame(url, title) {

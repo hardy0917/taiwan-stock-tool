@@ -120,7 +120,7 @@
     openModal("選股：拉回低接 + 財務體質", $("#screenerCard"));
   }
   function openShortScreenerModal() {
-    openModal("放空篩選：脫離布林上軌＋隔天進處置", $("#shortScreenerCard"));
+    openModal("放空篩選（已停用）", $("#shortScreenerCard"));
   }
   function openInstitutionalScreenerModal() {
     openModal("選股：法人／投信連續買超 + 本益比不高", $("#institutionalScreenerCard"));

@@ -14,6 +14,7 @@ import json
 import numpy as np
 import pandas as pd
 
+from . import methods
 from .common import REPORT_DIR, db
 from .common import ROOT as TPL_DIR
 from .stock import clean
@@ -182,6 +183,7 @@ def main():
         P = load(con, first)
         names = dict(con.execute("SELECT code, name FROM quotes WHERE date=?", (P["close"].index[-1],)).fetchall())
         names = {**dict(con.execute("SELECT code, name FROM industry").fetchall()), **names}
+        new = methods.build(con, P, names)
     finally:
         con.close()
     S, F = signals(P)
@@ -196,7 +198,7 @@ def main():
     data = clean(dict(
         generated_at=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), date=days[-1], inst_date=P["inst_ok"][P["inst_ok"]].index.max() if P["inst_ok"].any() else None,
         taiex=dict(close=tx.get(days[-1]), ma20=ma20.get(days[-1])), rules=RULES, bonus=BONUS, min_score=MIN_SCORE, cost=COST, track_days=TRACK_DAYS,
-        picks=picks(P, dict(S, ready=F["ready"] & ~S["trust"]), F, names), track=track, stats=stats,
+        methods=new, picks=picks(P, dict(S, ready=F["ready"] & ~S["trust"]), F, names), track=track, stats=stats,
         verdict={k: verdict(stats["rules"][k].get("holdout")) for k in RULES} if stats else {}))
     html = (TPL_DIR / "strategy_template.html").read_text(encoding="utf-8")
     blob = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("</", "<\\/")

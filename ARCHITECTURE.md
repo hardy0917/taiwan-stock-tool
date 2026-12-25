@@ -118,8 +118,8 @@ API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量�
 三個篩選器，各自的彙總結果都用 `app_core.cached_call` 做「single-flight + TTL 快取」，
 避免快取過期瞬間被多個併發請求同時重算：
 - `run_screener`：拉回低接（布林下軌拉回 + 月線走平或上揚 / 處置回檔低接），最多掃 300 檔候選
-- `run_short_screener`：放空篩選（脫離布林上軌 + 隔天進處置）
-- `run_reversal_short_screener`：高點反轉黑K（衝高後拉回的早期轉弱訊號）
+- `run_short_screener`：放空篩選（脫離布林上軌 + 隔天進處置）。回測會賠，選單上標「已停用」，要按「仍要看名單」才會跑
+- `run_reversal_short_screener`：高點反轉黑K（衝高後拉回的早期轉弱訊號）。同樣已停用
 - 三個函式都拆成 `run_X()`（快取包裝層）+ `_run_X_impl()`（實際運算），方便套用共用的快取邏輯
 
 ### `key_news.py` — 重點新聞
@@ -145,11 +145,13 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 - `web.py`：掛在 `/radar/` 的路由。開頭不 import 第三方套件，缺套件時顯示安裝說明；`TST_RADAR=0` 整區關閉。
   靜態檔只送得出白名單檔名。`run_update` 依序跑下面 8 步，資料沒變就不重算
 - `common.py`：路徑、資料表、`Throttled`（每個網站各自的最小間隔，再加上主站的全域流量閥）
-- `fetch_data.py`：增量抓行情、分點、處置股、產業別、融資
+- `fetch_data.py`：增量抓行情、分點、處置股、產業別、融資、月營收（公開資訊觀測站）、外資台指期未平倉（FinMind）。後兩項失敗不會擋住其他頁
 - `analyze.py` 隔日沖分點與當沖名單、`bottom.py` 抄底、`pairs.py`／`ratio.py` 配對、`sectors.py` 族群、
   `stock.py`／`chips.py` 個股分點籌碼（注意跟主站的 `chips.py` 不同支）
 - `strategy.py`：策略選股的規則、模擬進出場、每日名單，產生 `strategy.html`；`strategy_backtest.py` 讀 `data/history.db` 算成績，
   寫進 `strategy_stats.json`（進版控，頁面上的勝率從這裡來，每日更新不會重算）；`history.py` 回補 2022 年以來的歷史（可中斷續抓）
+- `methods.py`：策略選股上半部的三個方法（處置股做多、一多一空、營收強勢股），每日名單和回測共用；`methods_backtest.py` 用外部的長期資料算成績，
+  寫進 `methods_stats.json`（進版控）
 - `quant.py`：全市場因子排名＋風險＋波動區間，連同驗證結果寫成 `quant.json`；估值和月營收在查詢時才從 `scheduler` 拿
 - `templates/`：各頁範本，資料以 JSON 塞進 `/*__DATA__*/null`；`static/theme.css`、`theme.js` 讓配色跟主站的深／淺色一致
 

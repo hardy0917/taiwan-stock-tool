@@ -62,6 +62,11 @@ CREATE TABLE IF NOT EXISTS industry(
   code TEXT PRIMARY KEY, name TEXT, market TEXT, industry TEXT, updated_at REAL);
 CREATE TABLE IF NOT EXISTS disposal(
   code TEXT, start TEXT, end TEXT, PRIMARY KEY(code, start));
+CREATE TABLE IF NOT EXISTS revenue(
+  ym TEXT, code TEXT, rev REAL, last_year REAL, PRIMARY KEY(ym, code));
+CREATE TABLE IF NOT EXISTS revenue_fetched(
+  ym TEXT, market TEXT, n INTEGER, fetched_at REAL, PRIMARY KEY(ym, market));
+CREATE TABLE IF NOT EXISTS fut_inst(date TEXT PRIMARY KEY, net INTEGER);
 CREATE TABLE IF NOT EXISTS taiex(
   date TEXT PRIMARY KEY, open REAL, high REAL, low REAL, close REAL);
 CREATE TABLE IF NOT EXISTS zco0_fetched(
