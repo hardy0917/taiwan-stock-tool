@@ -73,7 +73,7 @@ nav a:hover{text-decoration:underline}
 .b i::before{content:"";width:calc(var(--w)*.62);height:100%;background:var(--c,var(--up));flex:none}
 .b i.r{--c:light-dark(#b9b8b2,#5d5c58)}.b i.l{--c:var(--down)}
 .w{margin-top:16px;padding:12px 16px;background:var(--soft);font-size:15px}
-/* 停用 */
+/* 已移除 */
 .off{background:var(--down);color:#fff}
 .off .lead{color:#fffd}
 .g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px clamp(24px,4vw,56px);margin-top:36px}
@@ -108,7 +108,7 @@ footer p+p{margin-top:10px}
 <main>
 <header class="top"><div class="in">
   <h1>選股方法先測過，賺的賠的都列出來</h1>
-  <div><p class="lead">一個在自己電腦上執行的台股分析工具。用過去幾年的資料測每一套規則，會賺的留下，會賠的停用，或只拿來參考。</p>
+  <div><p class="lead">一個在自己電腦上執行的台股分析工具。用過去幾年的資料測每一套規則，會賺的留下，會賠的拿掉，或只拿來參考。</p>
   <div class="act"><a class="btn" href="#install">安裝方式</a><a class="btn o" href="#rules">看選股規則</a></div></div>
 </div></header>
 <section aria-label="各方法平均每筆報酬">
@@ -152,9 +152,15 @@ footer p+p{margin-top:10px}
 </div></section>
 
 <section class="band off"><div class="in">
-  <h2>測過會賠，所以停用</h2>
-  <p class="lead">這三個方法原本就在工具裡。測完發現會賠，選單上標了「已停用」，名單也不再自動跑出來。</p>
+  <h2>測過會賠，已經拿掉</h2>
+  <p class="lead">這三個方法原本就在工具裡。測完發現會賠，所以整個移除，留著成績給你參考。</p>
   <div class="g3">{{OFF}}</div>
+</div></section>
+
+<section class="band off"><div class="in">
+  <h2>布林、斐波那契、KD 單獨用，跟隨便買差不多</h2>
+  <p class="lead">布林通道、斐波那契、突破、均線、KD、RSI、MACD，一共 12 種常見線型都測過。再加上大盤、產業、強弱等條件，試了約 {{TRIED}} 萬種組合，挑出最好的 {{KEPT}} 組換一段時間再測，{{PASSED}}。所以工具只拿線型來看位置，不當成買進理由。</p>
+  <div class="g3">{{PATTERNS}}</div>
 </div></section>
 
 <section class="band how" id="how"><div class="in">
@@ -182,10 +188,10 @@ footer p+p{margin-top:10px}
 cd taiwan-stock-tool
 python -m pip install -r radar/requirements.txt
 python server.py</pre>
-    <p class="s">接著用瀏覽器打開 http://localhost:8787。第一次用策略選股，要先到「籌碼 → 隔日沖分點」準備資料，大約 1 小時；之後每天更新只要幾分鐘。</p>
+    <p class="s">接著用瀏覽器打開 http://localhost:8787。第一次用要先到「籌碼 → 隔日沖分點」準備資料，大約 1 小時；之後每天更新只要幾分鐘。</p>
     <div class="act"><a class="btn" href="{{REPO}}">到 GitHub 看原始碼</a></div>
   </div><div><h3>Windows 免安裝版</h3>
-    <p class="s">解壓縮後點兩下就能開，不用裝 Python。這是 2026/9/25 的舊版，沒有策略選股、今日進場訊號和籌碼雷達，要用請裝完整版。</p>
+    <p class="s">解壓縮後點兩下就能開，不用裝 Python。這是 2026/9/25 的舊版，沒有這些選股方法、全市場掃描和籌碼雷達，要用請裝完整版。</p>
     <div class="act"><a class="btn" href="{{REPO}}/releases">下載免安裝版</a></div>
     <h3 style="margin-top:36px">使用前要知道</h3>
     <p class="s">資料由你的電腦直接向證交所、櫃買中心、Yahoo 等網站讀取，僅供個人使用。要轉載或拿去商業使用，請先看各網站的使用條款。</p>

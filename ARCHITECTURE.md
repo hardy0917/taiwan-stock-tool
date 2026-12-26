@@ -67,14 +67,14 @@ API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量�
 
 ### `daily_store.py` — 全市場每日收盤行情
 `scan_data/quotes.db`（不進版控）。證交所 `MI_INDEX`、櫃買 `otc` 各一個請求就有當天全部股票，每天只要兩個請求。
-籌碼雷達的資料庫裡有的日子直接複製。`signals.load_series` 也用它補 Yahoo 還沒更新的最新日K（上市、上櫃都有）。
+籌碼雷達的資料庫裡有的日子直接複製。`latest_day` 給漲跌排行和注意股、處置股畫面用（`/api/latest_day`）。`signals.load_series` 也用它補 Yahoo 還沒更新的最新日K（上市、上櫃都有）。
 
-### `signal_scan.py` — 今日進場訊號（全市場掃描）
+### `signal_scan.py` — 全市場進場訊號
 自己一條背景執行緒，每 15 分鐘看有沒有新的收盤資料，有才重掃（約 5 秒）；不放進 `scheduler`，因為第一次補資料要好幾分鐘，會卡住啟動。
 - 先用本機資料、放寬條件初篩，再用 `signals.py` 逐檔確認，所以清單一定跟個股頁一致
 - 改了 `RULES` 要檢查 `loose_hit` 有沒有跟著放寬，並把 `VERSION` 加一
 
-### `signal_track.py` — 名單的過去成績
+### `signal_track.py` — 訊號的過去成績
 `signal_scan` 每次檢查完會呼叫 `safe_update(scan)`；有新的收盤資料才重算（約 100 檔、十幾秒），第一次往回補 60 天約 1 分鐘。
 - `scan_data/track.json` 是唯一不能重抓的資料：名單和當時的出場規則一起存，之後只更新損益，不改名單；檔案讀不懂時會丟例外，不會蓋掉
 - `live`（開始追蹤以後）和 `past`（往回補算）分開統計。規則是看過 `past` 那段行情才定的，不能拿來證明規則有效
@@ -85,11 +85,19 @@ API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量�
 
 ### `market_bottom.py` — 大盤底部訊號
 加權指數 5 個步驟（跌深、不再破底、帶量反攻、站回月線、站回季線）和歷史每次訊號之後的表現。
+- 對照組是「同樣在大跌中的任何一天」，不能只跟任何一天比（大跌之後本來就容易反彈，會高估）。`past_confirms` 是反攻之後第一次同時站回月線和季線
+- 低點要是真正創 60 天新低的那天；60 天的窗往前滾、舊低點掉出去時會冒出假的低點，`features` 有擋掉
 籌碼旁證讀 `radar/data/cache.db`（唯讀），沒有資料庫就不顯示。
 - 「0050 低點爆量」是獨立的訊號，不是步驟之一（大約一半的大底沒有爆量）。條件：近 20 天曾從高點跌超過 10%、當天或前一天剛創 60 天新低、0050 成交值 ≥ 前 60 個交易日平均的 2.5 倍
 - `e50_money.csv`（進版控）是 2003-06 到 2026-12-24 的 0050 成交金額。Yahoo 有些日子的量差很多，會改變統計結果，所以歷史用這份；之後的日子用 Yahoo 補，最近三個月再用證交所的蓋過去。打包 exe 時要跟 `signal_stats.json` 放在同一層，少了它統計只剩最近 5 年
 - 對照組「沒爆量」排除了爆量後 20 天內的日子，不然同一次大跌會兩邊都算到
 - 個股進場規則沒有用到這個訊號，只拿來標示：訊號那天在爆量後 20 個交易日內（`surge_windows`）的超跌反彈標「0050 符合」，其他標「0050 不符合」
+
+### `market_levels.py` — 大盤壓力支撐
+純計算，`market_bottom.index_levels` 呼叫，跟底部訊號一起由 `/api/market_bottom` 送出（`levels`）。
+- 候選價位分 7 類（均線、前高前低、缺口、斐波那契、布林、成交密集區、整數關卡），相近的合併成一區，`strength` 是落在同一區的種類數
+- 回測過：碰到後守住的比例跟隨便畫的線差不多（`HOLD`），重疊越多也沒有比較會守。畫面上不要寫「有撐」或給勝率
+- 只算離現價半個平均波動以上、20% 以內的；近 60 天的最高、最低點一定會列（在 20% 以內時）
 
 ### `sector_rotation.py` — 產業資金輪動
 從 `radar/data/cache.db` 算每個產業近 5 日法人買賣超、漲跌、成交值，40 個交易日的影格給泡泡圖播放；沒有資料庫回傳空清單。
@@ -103,7 +111,7 @@ API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量�
 今日各產業成交值加權漲跌幅排行，以及本機累積快照做出的近期熱力圖（首頁那個 treemap）。
 - `fetch_sector_flow`：依「月營收彙總表」的產業別分類，逐股加權漲跌幅
 - `fetch_sector_stocks`：查某產業的所有成分股（首頁熱力圖點格子用）
-- `build_sector_flow_heatmap`：純讀本機快照檔，不含網路請求
+- `build_sector_flow_heatmap`：最近 20 天每天的漲跌。從 `scan_data/quotes.db` 算，已有快照的日子用快照；沒有行情庫時只有快照
 
 ### `fundamentals.py` — 個股基本面
 月營收、單季EPS、本益比/殖利率/股價淨值比、本益比河流圖（合理價格帶）、重大訊息公告。
@@ -112,15 +120,14 @@ API 路由只讀這裡、不會觸發即時對外請求——讓對外請求量�
 
 ### `disposition.py` — 處置股/注意股
 - `fetch_disposition_pullback_watch`：處置股裡，股價已經回檔到布林中線以下的清單（逐股掃描，已排進 scheduler）
-- `fetch_margin_data`：融資融券餘額（放空篩選要用的融券限額/餘額）
 
 ### `screeners.py` — 選股篩選器
-三個篩選器，各自的彙總結果都用 `app_core.cached_call` 做「single-flight + TTL 快取」，
+兩個篩選器，各自的彙總結果都用 `app_core.cached_call` 做「single-flight + TTL 快取」，
 避免快取過期瞬間被多個併發請求同時重算：
 - `run_screener`：拉回低接（布林下軌拉回 + 月線走平或上揚 / 處置回檔低接），最多掃 300 檔候選
-- `run_short_screener`：放空篩選（脫離布林上軌 + 隔天進處置）。回測會賠，選單上標「已停用」，要按「仍要看名單」才會跑
-- `run_reversal_short_screener`：高點反轉黑K（衝高後拉回的早期轉弱訊號）。同樣已停用
-- 三個函式都拆成 `run_X()`（快取包裝層）+ `_run_X_impl()`（實際運算），方便套用共用的快取邏輯
+- `run_institutional_screener`：法人／投信連續買超＋本益比不高
+- 兩個函式都拆成 `run_X()`（快取包裝層）+ `_run_X_impl()`（實際運算），方便套用共用的快取邏輯
+- 頁面打開就會用預設條件查，排程已經先算好（`scheduler` 的 `screener_default`、`institutional_default`）；改表單預設值時，`server.py` 和 `scheduler.py` 要一起改
 
 ### `key_news.py` — 重點新聞
 四家媒體的 Google 新聞 RSS → 濾雜訊（`NOISE`）→ 對主題（`TOPICS`，對不到就丟）→ 標利多利空、相關股票 → 同一件事合併 → 依重要程度排序。
@@ -143,17 +150,18 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 ### `radar/` — 籌碼雷達（子套件）
 收盤後批次分析，跟主站「即時查詢」的性質不同，所以有自己的 SQLite（`radar/data/cache.db`）和產生好的頁面（`radar/report/`）。
 - `web.py`：掛在 `/radar/` 的路由。開頭不 import 第三方套件，缺套件時顯示安裝說明；`TST_RADAR=0` 整區關閉。
-  靜態檔只送得出白名單檔名。`run_update` 依序跑下面 8 步，資料沒變就不重算
+  靜態檔只送得出白名單檔名。`run_update` 依序跑下面 7 步，資料沒變就不重算
 - `common.py`：路徑、資料表、`Throttled`（每個網站各自的最小間隔，再加上主站的全域流量閥）
 - `fetch_data.py`：增量抓行情、分點、處置股、產業別、融資、月營收（公開資訊觀測站）、外資台指期未平倉（FinMind）。後兩項失敗不會擋住其他頁
-- `analyze.py` 隔日沖分點與當沖名單、`bottom.py` 抄底、`pairs.py`／`ratio.py` 配對、`sectors.py` 族群、
+- `analyze.py` 隔日沖分點與當沖名單、`bottom.py` 抄底、`sectors.py` 族群強度前 5、
   `stock.py`／`chips.py` 個股分點籌碼（注意跟主站的 `chips.py` 不同支）
-- `strategy.py`：策略選股的規則、模擬進出場、每日名單，產生 `strategy.html`；`strategy_backtest.py` 讀 `data/history.db` 算成績，
+- `strategy.py`：選股方法的規則、模擬進出場、每日名單，產生 `strategy.html`（`?view=` 決定顯示哪一個方法，沒帶就是明日進場清單）和首頁用的 `today.json`；`LIVE` 是頁面會列的規則，沒通過驗收的只留在回測裡對照；`strategy_backtest.py` 讀 `data/history.db` 算成績，
   寫進 `strategy_stats.json`（進版控，頁面上的勝率從這裡來，每日更新不會重算）；`history.py` 回補 2022 年以來的歷史（可中斷續抓）
-- `methods.py`：策略選股上半部的三個方法（處置股做多、一多一空、營收強勢股），每日名單和回測共用；`methods_backtest.py` 用外部的長期資料算成績，
+- `compare_backtest.py`：常見線型在日K／60分K／5分K 的回測，寫進 `compare_stats.json`（進版控，「哪種方法比較準」頁面用；其中 `combos` 是另外一批大量組合的結果，這支不會重算）
+- `methods.py`：三個方法（處置股做多、一多一空、營收強勢股），每日名單和回測共用；`methods_backtest.py` 用外部的長期資料算成績，
   寫進 `methods_stats.json`（進版控）
 - `quant.py`：全市場因子排名＋風險＋波動區間，連同驗證結果寫成 `quant.json`；估值和月營收在查詢時才從 `scheduler` 拿
-- `templates/`：各頁範本，資料以 JSON 塞進 `/*__DATA__*/null`；`static/theme.css`、`theme.js` 讓配色跟主站的深／淺色一致
+- `templates/`：各頁範本，資料以 JSON 塞進 `/*__DATA__*/null`；`static/theme.css`、`theme.js` 讓配色跟主站的深／淺色一致，`theme.js` 也負責每頁的「檢查更新」（頁面放 `<span id="upd">` 就會出現）
 
 ### `homepage/` — 公開的介紹網站（GitHub Pages，`gh-pages` 分支）
 - `python homepage/build.py` 讀回測結果檔產生 `homepage/dist/index.html`，加 `--deploy` 會推到 `gh-pages`；只推 `master` 不會更新網站。重跑回測後要再部署一次
@@ -174,8 +182,9 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 ## 前端
 
 `static/index.html` + `static/js/01_*.js` ~ `13_*.js`（+ `02b_`、`07b_` 這類補插的檔案）。
+選單一個選項只開一個畫面，畫面裡不放分頁；次要的內容放在 `<details>` 裡。
 這些 JS 檔案**不是獨立模組**——是同一個大 IIFE 拆開來方便維護，`01_core.js` 開頭 `(() => {`，
-`13_daily_watchlist_init.js` 結尾 `})()`，靠檔名字母排序串接回單一執行環境。
+`13_init.js` 結尾 `})()`，靠檔名字母排序串接回單一執行環境。
 `server.py` 的 `_build_js_bundle()` 在請求時把它們照順序串接成單一 `/app.js` 回應給瀏覽器。
 
 | 檔案 | 內容 |
@@ -189,21 +198,21 @@ also最容易被限流擋掉的模組，因此有額外的保護機制：
 | `06_longscan.js` | 今日做多訊號掃描（觀察清單批次掃描） |
 | `07_fundamentals.js` | 基本面分析面板 |
 | `07b_chips.js` | 籌碼分析面板（含天數選擇器） |
-| `08_market_table.js` | 市場總覽表格 |
+| `08_market_table.js` | 漲跌排行、注意股與處置股 |
 | `09_screener.js` | 拉回低接選股篩選面板 |
-| `10_short_screener.js` | 放空篩選面板 |
-| `10b_reversal_screener.js` | 高點反轉黑K選股面板 |
-| `11_sector_flow.js` | 產業資金流向表格 + 熱力圖（treemap 演算法也在這） |
+| `10c_institutional_screener.js` | 法人買超 |
+| `11_sector_flow.js` | 產業資金流向、產業熱力圖（treemap 演算法也在這） |
 | `11b_sector_rotation.js` | 資金輪動泡泡圖（`mountRotation`，首頁和彈窗共用）、首頁輪動／熱力圖切換 |
 | `11c_market_bottom.js` | 大盤底部訊號：首頁卡片與詳細彈窗 |
-| `11d_signal_scan.js` | 今日進場訊號：首頁橫條與清單彈窗 |
-| `11e_signal_track.js` | 名單的過去成績（同一個彈窗的第二個分頁） |
+| `11d_signal_scan.js` | 全市場進場訊號：首頁橫條與清單彈窗 |
+| `11e_signal_track.js` | 訊號的過去成績 |
+| `11f_market_levels.js` | 大盤壓力支撐：首頁卡片上的兩個價位與彈窗 |
 | `12_modal_nav_dispwatch.js` | 彈窗系統核心（`openModal`/`closeModal`/`modalStack`）、主選單各選項的動作、處置股回檔觀察 |
 | `12a_key_news.js` | 重點新聞：首頁清單與彈窗 |
-| `12b_radar.js` | 籌碼雷達：選單裡的 `[data-radar]` 選項、走勢圖的「分點籌碼」，用 iframe 把 `/radar/` 的頁面放進彈窗 |
+| `12b_radar.js` | 籌碼雷達：首頁的明日進場清單、選單裡的 `[data-radar]` 選項、走勢圖的「分點籌碼」，用 iframe 把 `/radar/` 的頁面放進彈窗 |
 | `12c_quant.js` | 走勢圖的「量化評估」面板 |
 | `12d_main_nav.js` | 主選單 5 個分類的開合與鍵盤操作、右上角搜尋框（建議清單共用 `01_core.js` 的 `attachStockSearch`） |
-| `13_daily_watchlist_init.js` | 明日觀察清單彙整、頁面初始化（排在最後，因為要等其他檔案的函式都定義好） |
+| `13_init.js` | 頁面初始化（排在最後，因為要等其他檔案的函式都定義好） |
 
 彈窗系統用 `modalHomes`（記住 DOM 節點原本位置）+ `modalStack`（支援巢狀彈窗，例如走勢圖裡開策略回測）。
 

@@ -3,8 +3,10 @@
 近期（最多20個交易日）熱力圖。
 """
 import json
+import sqlite3
 import threading
 
+import daily_store
 from app_core import BASE_DIR, atomic_write_json, fetch_json, safe_float
 from fundamentals import fetch_monthly_revenue
 
@@ -151,11 +153,40 @@ def fetch_sector_stocks(industry):
     return rows
 
 
+def _history_from_quotes(snapshots):
+    """用「全市場進場訊號」存下來的每日行情補滿最近 20 天，不用等快照一天一天累積。已經有快照的日子不蓋掉。"""
+    try:
+        con = sqlite3.connect(f"{daily_store.DB_FILE.as_uri()}?mode=ro", uri=True, timeout=5)
+    except sqlite3.Error:
+        return snapshots
+    try:
+        days = [r[0] for r in con.execute("SELECT DISTINCT date FROM quotes ORDER BY date DESC LIMIT ?", (SECTOR_FLOW_HISTORY_DAYS,))]
+        rows = con.execute("SELECT date, code, close, ref, amount FROM quotes WHERE date >= ? AND ref > 0 AND amount > 0",
+                           (days[-1],)).fetchall() if days else []
+    except sqlite3.Error:
+        return snapshots
+    finally:
+        con.close()
+    industry = {code: r.get("industry", "未分類") for code, r in fetch_monthly_revenue().items()}
+    total = {}
+    for date, code, close, ref, amount in rows:
+        if code in industry:
+            t = total.setdefault(date, {}).setdefault(industry[code], [0.0, 0.0, 0])
+            t[0] += (close / ref - 1) * 100 * amount
+            t[1] += amount
+            t[2] += 1
+    out = {}
+    for date, groups in total.items():
+        key = f"{int(date[:4]) - 1911}/{date[5:7]}/{date[8:]}"
+        out[key] = snapshots.get(key) or {g: {"change_pct": round(a / b, 2)} for g, (a, b, n) in groups.items() if n >= 2}
+    out.update({k: v for k, v in snapshots.items() if k > max(out, default="")})  # 今天的快照可能比行情庫早一步
+    return {k: out[k] for k in sorted(out)[-SECTOR_FLOW_HISTORY_DAYS:]}
+
+
 def build_sector_flow_heatmap():
     """把累積的產業資金流向快照整理成熱力圖用的矩陣：依日期排序的欄、依「最新一天
-    漲跌幅」排序的列。天數視本機累積到多少快照而定，不保證滿 20 天（詳見
-    load_sector_flow_history 的說明）。"""
-    snapshots = load_sector_flow_history()
+    漲跌幅」排序的列。沒有每日行情庫時，天數視本機累積到多少快照而定。"""
+    snapshots = _history_from_quotes(load_sector_flow_history())
     dates = sorted(snapshots.keys())
     industries = set()
     for day in snapshots.values():
@@ -171,6 +202,8 @@ def build_sector_flow_heatmap():
     industries = sorted(industries, key=latest_change, reverse=True)
     rows = []
     for industry in industries:
+        if industry == "未分類":
+            continue
         changes = [snapshots[d].get(industry, {}).get("change_pct") for d in dates]
         if all(c is None for c in changes):
             continue

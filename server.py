@@ -36,11 +36,12 @@ from backtest import (
 from sector_flow import build_sector_flow_heatmap, fetch_sector_stocks
 from sector_rotation import get_rotation
 from signals import get_signals, get_signal_briefs
+import daily_store
 import signal_scan
 import signal_track
 from key_news import top_items, items_for_stock
 from fundamentals import fetch_fundamentals
-from screeners import run_screener, run_short_screener, run_reversal_short_screener, run_institutional_screener
+from screeners import run_screener, run_institutional_screener
 from chips import fetch_stock_institutional_and_margin_history, fetch_margin_detail, analyze_chip_divergence
 import scheduler
 from radar import web as radar_web
@@ -174,6 +175,10 @@ class Handler(BaseHTTPRequestHandler):
 
             if parsed.path == "/api/day_all":
                 self._send_json({"data": scheduler.get("day_all", [])})
+                return
+
+            if parsed.path == "/api/latest_day":
+                self._send_json(daily_store.latest_day() or {"date": None, "data": []})
                 return
 
             if parsed.path == "/api/stock_directory":
@@ -334,6 +339,11 @@ class Handler(BaseHTTPRequestHandler):
                 long_term = qs.get("long_term", ["0"])[0] == "1"
                 min_trade_value_wan = float(qs.get("min_trade_value_wan", ["3000"])[0])
                 institutional_lookback_days = int(qs.get("institutional_lookback_days", ["20"])[0])
+                # 頁面打開時用的就是預設條件，排程已經先算好，直接給
+                ready = scheduler.get("screener_default")
+                if ready and (boll_level_threshold, trend_days, long_term, min_trade_value_wan, institutional_lookback_days) == (5, 10, False, 3000, 20):
+                    self._send_json(ready)
+                    return
                 payload = run_screener(
                     boll_level_threshold=boll_level_threshold, trend_days=trend_days, long_term=long_term,
                     min_trade_value=min_trade_value_wan * 10000,
@@ -346,25 +356,12 @@ class Handler(BaseHTTPRequestHandler):
                 min_streak_days = int(qs.get("min_streak_days", ["3"])[0])
                 max_pe = float(qs.get("max_pe", ["20"])[0])
                 min_trade_value_wan = float(qs.get("min_trade_value_wan", ["1000"])[0])
+                ready = scheduler.get("institutional_default")
+                if ready and (min_streak_days, max_pe, min_trade_value_wan) == (3, 20, 1000):
+                    self._send_json(ready)
+                    return
                 payload = run_institutional_screener(
                     min_streak_days=min_streak_days, max_pe=max_pe,
-                    min_trade_value=min_trade_value_wan * 10000,
-                )
-                self._send_json(payload)
-                return
-
-            if parsed.path == "/api/short_screener":
-                min_trade_value_wan = float(qs.get("min_trade_value_wan", ["1000"])[0])
-                payload = run_short_screener(min_trade_value=min_trade_value_wan * 10000)
-                self._send_json(payload)
-                return
-
-            if parsed.path == "/api/reversal_short_screener":
-                near_high_pct = float(qs.get("near_high_pct", ["3"])[0])
-                min_shadow_ratio = float(qs.get("min_shadow_ratio", ["1"])[0])
-                min_trade_value_wan = float(qs.get("min_trade_value_wan", ["3000"])[0])
-                payload = run_reversal_short_screener(
-                    near_high_pct=near_high_pct, min_shadow_ratio=min_shadow_ratio,
                     min_trade_value=min_trade_value_wan * 10000,
                 )
                 self._send_json(payload)

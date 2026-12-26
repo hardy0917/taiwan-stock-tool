@@ -193,6 +193,20 @@ def load_all():
         con.close()
 
 
+def latest_day():
+    """最近一個交易日的全部普通股（上市＋上櫃），給漲跌排行用。還沒有資料回傳 None。除權息當天證交所不給參考價，pct 是 None。"""
+    if not DB_FILE.exists():
+        return None
+    con = connect()
+    try:
+        day = con.execute("SELECT max(date) FROM days WHERE trading=1").fetchone()[0]
+        rows = con.execute("SELECT code, name, close, ref, volume FROM quotes WHERE date=? AND close>0", (day,)).fetchall() if day else []
+    finally:
+        con.close()
+    return {"date": day, "data": [{"code": c, "name": n, "close": p, "pct": round((p / ref - 1) * 100, 2) if ref else None, "volume": v}
+                                  for c, n, p, ref, v in rows]} if rows else None
+
+
 def trading_days():
     """資料庫裡的交易日，由舊到新。"""
     con = connect()

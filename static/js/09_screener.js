@@ -201,7 +201,6 @@
       screenerPage = 1;
       populateIndustryFilter(screenerResults);
       renderScreenerTable();
-      renderDailyWatchlist();
       screenerStatus.textContent =
         `掃描 ${data.candidates_scanned} 檔候選股，符合條件 ${screenerResults.length} 檔・更新於 ${data.generated_at}`;
     } catch (err) {

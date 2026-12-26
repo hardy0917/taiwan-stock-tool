@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>隔日沖分點雷達</title>
+<title>隔日沖分點</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"></script>
 <style>
 :root{
@@ -20,9 +20,7 @@ h1{font-size:20px;margin:4px 0 2px}
 .panel>.hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 .panel>.hd b{font-size:15px}
 .panel>.bd{padding:10px 14px}
-.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--panel2)}
-.tabs button{background:none;border:0;border-right:1px solid var(--line);color:var(--text);padding:9px 14px;cursor:pointer;font:inherit;white-space:nowrap}
-.tabs button.on{background:var(--accent);color:#fff;font-weight:700}
+.day{margin-left:auto} .day select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:5px;padding:3px 6px;font:inherit}
 .note{color:var(--muted);font-size:12.5px;padding:8px 14px}
 .tbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .tbl th{color:var(--muted);font-weight:500;font-size:12.5px;text-align:right;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -63,18 +61,16 @@ tr.minor td{color:var(--muted)}
 <body>
 <div class="wrap">
   <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
-    <div><h1>隔日沖分點雷達 <a href="bottom.html" style="font-size:14px;font-weight:500;margin-left:8px">抄底雷達 →</a> <a href="pairs.html" style="font-size:14px;font-weight:500;margin-left:8px">相似股票 →</a> <a href="sectors.html" style="font-size:14px;font-weight:500;margin-left:8px">族群強度 →</a></h1><div class="sub" id="meta"></div></div>
-    <form id="find" style="display:flex;gap:6px;align-items:center">
+    <div><h1>隔日沖分點</h1><div class="sub"><span id="meta"></span><span id="upd"></span></div></div>
+    <form id="find" hidden>
       <input id="q" placeholder="個股分析：任何代號或名稱" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:5px;padding:5px 9px;font:inherit;width:170px">
       <button style="background:var(--accent);border:0;color:#fff;border-radius:5px;padding:5px 12px;font:inherit;cursor:pointer">開啟</button>
     </form>
   </div>
   <div class="sub warn" id="findmsg"></div>
-  <div class="sub" id="upd" style="display:none;margin-top:4px"></div>
 
   <div class="panel">
-    <div class="hd"><b>隔日沖分點</b><span class="sub" id="dtsub"></span></div>
-    <div class="tabs" id="tabs"></div>
+    <div class="hd"><b>哪些分點在做隔日沖</b><span class="sub" id="dtsub"></span><label class="sub day">看哪一天 <select id="tabs"></select></label></div>
     <div class="note" id="defn"></div>
     <div class="scroll"><table class="tbl" id="dtbl"></table></div>
   </div>
@@ -143,15 +139,15 @@ const pbar = p => p == null ? '<span class="muted">資料不足</span>' : `<div 
 const chipCls = c => c === '隔日沖' ? 'dt' : c === '波段' ? 'sw' : c === '偏隔日沖' ? 'lean' : '';
 
 let cur = null;
-try { cur = localStorage.getItem('dtRadarDate'); } catch (e) {}
+
 
 function init(){
   if (!DATA || !DATA.dates || !DATA.dates.length) { document.body.innerHTML = '<p style="padding:20px">還沒有資料，請先更新資料</p>'; return; }
   const P = DATA.params;
   $('meta').textContent = `資料 ${P.data_from} ~ ${P.data_to}（${P.n_days} 個交易日）· 產生於 ${DATA.generated_at}`;
   if (!DATA.per[cur]) cur = DATA.dates[0];
-  $('tabs').innerHTML = DATA.dates.map(d => `<button data-d="${d}">${md(d)}</button>`).join('');
-  $('tabs').onclick = e => { const d = e.target.dataset.d; if (d) { cur = d; try{localStorage.setItem('dtRadarDate', d)}catch(e){}; render(); } };
+  $('tabs').innerHTML = DATA.dates.map(d => `<option value="${d}">${md(d)}</option>`).join('');
+  $('tabs').onchange = e => { cur = e.target.value; render(); };
   renderBacktest();
   render();
   let busy = false;
@@ -166,30 +162,13 @@ function init(){
       else { busy = false; $('findmsg').textContent = j.error; }
     }).catch(err => { busy = false; $('findmsg').textContent = '產生失敗：' + err; });
   };
-  // 顯示更新進度，更新完自動重新整理
-  let wasUpdating = false;
-  const tick = () => fetch('api/status').then(r => r.json()).then(s => {
-    const el = $('upd');
-    el.style.display = '';
-    if (s.state === 'updating') {
-      wasUpdating = true;
-      el.innerHTML = `<span class="warn">資料更新中（${s.step}/${s.total}）${esc(s.message)}…</span> 完成後會自動重新整理`;
-      setTimeout(tick, 2000);
-      return;
-    }
-    if (wasUpdating && s.state === 'idle' && s.message !== '已是最新資料') { location.reload(); return; }
-    el.innerHTML = (s.state === 'error' ? `<span class="down">更新失敗：${esc(s.error)}</span> · `
-      : s.finished ? `最後檢查更新 ${new Date(s.finished * 1000).toLocaleTimeString()}（${esc(s.message)}） · ` : '') + `<a href="#" id="updbtn">檢查更新</a>`;
-    $('updbtn').onclick = e => { e.preventDefault(); fetch('api/update').then(() => { wasUpdating = true; setTimeout(tick, 500); }); };
-  }).catch(() => {});
-  tick();
   const qs = new URLSearchParams(location.search).get('q');  // 從個股頁、抄底頁跳過來
   if (qs) { $('q').value = qs; $('find').requestSubmit(); }
 }
 
 function render(){
   const P = DATA.params, D = DATA.per[cur];
-  [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.d === cur));
+  $('tabs').value = cur;
   const nd = D.next_date ? md(D.next_date) : '明天';
   $('dtsub').textContent = `${md(cur)} 漲停買進 → ${D.next_date ? md(D.next_date) + ' 的結果' : '明天注意賣壓'} · 金額單位億元`;
   $('defn').innerHTML = `隔日沖分點 = 近 ${D.window} 個交易日在漲停股買超 ${P.big_buy/1e4} 萬以上至少 ${D.min_n} 次，其中 ${pct(P.min_flip_rate,0)} 以上隔天就賣掉 ${pct(P.flip_ratio,0)} 以上的分點，目前 <b>${D.dt_branches.length}</b> 個，每天重算。${md(cur)} 加權指數 <span class="${cls(D.taiex_pct)}">${D.taiex_pct == null ? '—' : (D.taiex_pct>0?'+':'') + D.taiex_pct + '%'}</span>。`;

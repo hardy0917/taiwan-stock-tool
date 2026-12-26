@@ -1,68 +1,4 @@
-  // ---------- 產業資金流向 ----------
-  const sectorFlowBody = $("#sectorFlowBody");
-  const sectorFlowStatus = $("#sectorFlowStatus");
-  const sectorFlowTable = $("#sectorFlowTable");
-
-  function renderSectorFlow(rows) {
-    sectorFlowBody.innerHTML = "";
-    const maxAbs = Math.max(...rows.map((r) => Math.abs(r.value_weighted_change_pct)), 1);
-    for (const r of rows) {
-      const tr = document.createElement("tr");
-
-      const nameTd = document.createElement("td");
-      nameTd.style.textAlign = "left";
-      nameTd.textContent = r.industry;
-      tr.appendChild(nameTd);
-
-      const barTd = document.createElement("td");
-      barTd.style.textAlign = "left";
-      const track = document.createElement("div");
-      track.className = "flow-bar-track";
-      const mid = document.createElement("div");
-      mid.className = "flow-bar-mid";
-      const fill = document.createElement("div");
-      const widthPct = (Math.abs(r.value_weighted_change_pct) / maxAbs) * 50;
-      fill.className = "flow-bar-fill " + (r.value_weighted_change_pct >= 0 ? "pos" : "neg");
-      fill.style.width = widthPct + "%";
-      track.append(mid, fill);
-      barTd.appendChild(track);
-      tr.appendChild(barTd);
-
-      const pctTd = document.createElement("td");
-      pctTd.className = directionClass(r.value_weighted_change_pct);
-      pctTd.textContent = `${directionArrow(r.value_weighted_change_pct)} ${fmtNum(Math.abs(r.value_weighted_change_pct))}%`;
-      tr.appendChild(pctTd);
-
-      tr.appendChild((() => { const td = document.createElement("td"); td.textContent = r.advance; return td; })());
-      tr.appendChild((() => { const td = document.createElement("td"); td.textContent = r.decline; return td; })());
-      tr.appendChild((() => { const td = document.createElement("td"); td.textContent = r.stock_count; return td; })());
-      tr.appendChild((() => { const td = document.createElement("td"); td.textContent = fmtNum(r.total_value_billion); return td; })());
-
-      tr.addEventListener("click", () => {
-        closeModal();
-        document.querySelectorAll("#industryFilter option").forEach((opt) => {
-          if (opt.value === r.industry) industryFilter.value = r.industry;
-        });
-        if (industryFilter.value === r.industry) { screenerPage = 1; renderScreenerTable(); }
-        openScreenerModal();
-      });
-      sectorFlowBody.appendChild(tr);
-    }
-  }
-
-  let sectorFlowRows = [];
-  let sectorFlowSortKey = "value_weighted_change_pct";
-  let sectorFlowSortDir = -1;
-
-  function renderSectorFlowSorted() {
-    const sorted = [...sectorFlowRows].sort((a, b) => {
-      const av = a[sectorFlowSortKey], bv = b[sectorFlowSortKey];
-      if (typeof av === "string") return av.localeCompare(bv, "zh-Hant") * sectorFlowSortDir;
-      return (av - bv) * sectorFlowSortDir;
-    });
-    renderSectorFlow(sorted);
-  }
-
+  // ---------- 產業熱力圖：今天的漲跌和成交值，下面接最近 20 天 ----------
   // 這份資料要到隔天才會換成新的一天，所以標出實際是哪一天的收盤
   function showSectorDate(rows) {
     const d = rows.length ? rows[0].date : null;
@@ -72,56 +8,21 @@
   }
 
   async function loadSectorFlow() {
-    sectorFlowStatus.textContent = "載入中…";
-    sectorFlowStatus.style.display = "block";
-    sectorFlowTable.style.display = "none";
     sectorTreemapStatus.textContent = "載入中…";
     sectorTreemapStatus.style.display = "block";
     try {
-      const res = await fetch("/api/sector_flow");
-      const data = await res.json();
-      sectorFlowRows = data.data || [];
-      if (!sectorFlowRows.length) {
-        sectorFlowStatus.textContent = "查無資料";
-        sectorTreemapStatus.textContent = "查無資料";
-        return;
-      }
-      showSectorDate(sectorFlowRows);
-      renderSectorFlowSorted();
-      sectorFlowStatus.style.display = "none";
-      sectorFlowTable.style.display = "table";
-      renderSectorTreemap(sectorFlowRows);
+      const rows = (await (await fetch("/api/sector_flow")).json()).data || [];
+      showSectorDate(rows);
+      renderSectorTreemapInto(rows, sectorTreemapWrap, sectorTreemapLegend, sectorTreemapStatus);
     } catch (err) {
-      sectorFlowStatus.textContent = "載入失敗";
-      sectorTreemapStatus.textContent = "載入失敗";
+      sectorTreemapStatus.textContent = "載入失敗，請關掉再打開一次";
       console.error(err);
     }
   }
 
-  $("#refreshSectorBtn").addEventListener("click", () => {
-    loadSectorFlow();
-    if (sectorHeatmapLoaded) loadSectorHeatmap();
-  });
-
-  document.querySelectorAll("#sectorFlowTable thead th[data-key]").forEach((th) => {
-    th.addEventListener("click", () => {
-      const key = th.dataset.key;
-      if (sectorFlowSortKey === key) {
-        sectorFlowSortDir *= -1;
-      } else {
-        sectorFlowSortKey = key;
-        sectorFlowSortDir = -1;
-      }
-      document.querySelectorAll("#sectorFlowTable thead th").forEach((h) => h.classList.remove("sorted"));
-      th.classList.add("sorted");
-      renderSectorFlowSorted();
-    });
-  });
-
-  // ---------- 產業資金流向：20日熱力圖 ----------
+  // ---------- 最近 20 天每天的漲跌 ----------
   const sectorHeatmapStatus = $("#sectorHeatmapStatus");
   const sectorHeatmapScroll = $("#sectorHeatmapScroll");
-  let sectorHeatmapLoaded = false;
 
   function heatCellStyle(pct, maxAbs) {
     if (pct === null || pct === undefined) return "";
@@ -158,14 +59,7 @@
       const nameTd = document.createElement("td");
       nameTd.className = "heatmap-industry";
       nameTd.textContent = r.industry;
-      nameTd.addEventListener("click", () => {
-        closeModal();
-        document.querySelectorAll("#industryFilter option").forEach((opt) => {
-          if (opt.value === r.industry) industryFilter.value = r.industry;
-        });
-        if (industryFilter.value === r.industry) { screenerPage = 1; renderScreenerTable(); }
-        openScreenerModal();
-      });
+      nameTd.addEventListener("click", () => openSectorStocksModal(r.industry));
       tr.appendChild(nameTd);
       r.changes.forEach((pct) => {
         const td = document.createElement("td");
@@ -294,10 +188,6 @@
     }
   }
 
-  function renderSectorTreemap(rows) {
-    renderSectorTreemapInto(rows, sectorTreemapWrap, sectorTreemapLegend, sectorTreemapStatus);
-  }
-
   // ---------- 首頁精簡版熱力圖（不用開彈窗就能看，跟指數列一樣是常駐資訊） ----------
   const homeTreemapStatus = $("#homeTreemapStatus");
   const homeTreemapLegend = $("#homeTreemapLegend");
@@ -333,24 +223,19 @@
     fitHomeTimer = setTimeout(() => { fitHomeHeight(); if (homeSectorView === "treemap") loadHomeTreemap(); }, 150);
   });
 
-  function showSectorView(view) {
-    const views = { rotation: "#sectorRotationView", treemap: "#sectorTreemapView", today: "#sectorTodayView", heatmap: "#sectorHeatmapView" };
-    const btns = { rotation: "#sectorViewRotationBtn", treemap: "#sectorViewTreemapBtn", today: "#sectorViewTodayBtn", heatmap: "#sectorViewHeatmapBtn" };
-    for (const key of Object.keys(views)) {
-      $(views[key]).style.display = key === view ? "" : "none";
-      $(btns[key]).classList.toggle("active", key === view);
-    }
-    if (view === "heatmap" && !sectorHeatmapLoaded) { sectorHeatmapLoaded = true; loadSectorHeatmap(); }
-    if (view === "rotation" && !sectorRotationMounted) {
+  // 資金流向（泡泡圖）只掛一次，之後再打開接著看
+  let sectorRotationMounted = false;
+  function openSectorModal() {
+    openModal("產業資金流向", $("#sectorRotationCard"), () => {
+      if (sectorRotationMounted) return;
       sectorRotationMounted = true;
       mountRotation($("#sectorRotationView"), {
-        onEmpty: () => { $("#sectorRotationView").innerHTML = `<div class="empty">要先到「籌碼 → 隔日沖分點」按一次更新資料，才有產業資金輪動</div>`; },
+        onEmpty: () => { $("#sectorRotationView").innerHTML = `<div class="empty">還沒有籌碼資料：到「籌碼 → 隔日沖分點」按「檢查更新」</div>`; },
       });
-    }
+    });
   }
-  let sectorRotationMounted = false;
-  $("#sectorViewRotationBtn").addEventListener("click", () => showSectorView("rotation"));
-  $("#sectorViewTreemapBtn").addEventListener("click", () => showSectorView("treemap"));
-  $("#sectorViewTodayBtn").addEventListener("click", () => showSectorView("today"));
-  $("#sectorViewHeatmapBtn").addEventListener("click", () => showSectorView("heatmap"));
-
+  function openTreemapModal() {
+    openModal("產業熱力圖", $("#sectorTreemapCard"), () => { loadSectorFlow(); loadSectorHeatmap(); });
+  }
+  $("#navSectorBtn").addEventListener("click", openSectorModal);
+  $("#navTreemapBtn").addEventListener("click", openTreemapModal);

@@ -5,8 +5,6 @@
   const tilesEl = $("#tiles");
   const tilesEmptyEl = $("#tilesEmpty");
   const lastUpdatedEl = $("#lastUpdated");
-  const tableBody = $("#tableBody");
-  const searchInput = $("#searchInput");
   const chartTitle = $("#chartTitle");
   const chartMeta = $("#chartMeta");
   const tooltip = $("#tooltip");
@@ -19,15 +17,10 @@
   const state = {
     watchlist: JSON.parse(localStorage.getItem("watchlist") || "null") || DEFAULT_WATCHLIST,
     quotes: {},          // code -> quote object
-    allRows: [],          // parsed day_all rows
-    chip: "volume",
-    sortKey: null,
-    sortDir: -1,
+    allRows: [],          // 全市場最近一天的收盤，打開排行時才載入
     selectedCode: null,
     selectedName: "",
     months: 3,
-    dispositionSet: null,  // Set(code)，惰性載入
-    attentionSet: null,    // Set(code)，惰性載入
     viewMode: "daily",     // "daily"（日K）| "60m" | "5m" | "intraday"（今日走勢）
     showBollinger: false,
     showFib: false,

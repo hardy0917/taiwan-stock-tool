@@ -40,6 +40,7 @@
         line.append(make("b", d.surge.hit ? "hit" : null, "0050 低點爆量"), document.createTextNode(d.surge.short));
         box.appendChild(line);
       }
+      if (d.levels) box.appendChild(levelsLine(d.levels));
       const next = d.stage === "none" ? null : d.steps.find((s) => !s.ok);
       box.appendChild(make("p", "sig-note", next ? `卡在「${next.name}」：${next.detail}` : d.text));
       const btn = make("button", "ghost more", "看判斷依據和過去準不準 →");
@@ -146,24 +147,24 @@
       box.appendChild(grid);
     }
 
-    box.appendChild(make("h4", null, "「帶量反攻」這個底部訊號，過去準不準"));
-    const t1 = make("table", "sig-stats");
-    t1.innerHTML = "<thead><tr><th>期間</th><th>出現次數</th><th>後來又破底</th><th>20 天後平均</th><th>60 天後平均</th><th>60 天後上漲比例</th><th>平常的 60 天</th></tr></thead>";
-    const b1 = make("tbody");
-    for (const r of d.record) {
-      const tr = make("tr");
-      tr.append(make("td", null, r.era), make("td", null, String(r.n)), make("td", null, `${r.broke} 次`),
-        make("td", directionClass(r.d20.avg), signed(r.d20.avg)), make("td", directionClass(r.d60.avg), signed(r.d60.avg)),
-        make("td", null, `${r.d60.win}%`), make("td", null, `${signed(r.base60.avg)}、${r.base60.win}% 上漲`));
+    box.appendChild(make("h4", null, "這個訊號過去準不準"));
+    const [early, late, down] = d.record.rows, t1 = make("table", "sig-stats"), b1 = make("tbody");
+    t1.innerHTML = "<thead><tr><th>什麼時候買</th><th>次數</th><th>離低點已經漲</th><th>後來又破底</th><th>20 天後上漲比例</th><th>20 天後平均</th><th>60 天後上漲比例</th><th>60 天後平均</th></tr></thead>";
+    const dash = (v, text) => make("td", v == null ? "muted" : null, v == null ? "—" : text);
+    for (const r of d.record.rows) {
+      const tr = make("tr", r.n == null ? "sub" : "");
+      tr.append(make("td", null, r.name), dash(r.n, String(r.n)), dash(r.cost, `${fmtNum(r.cost, 0)}%`), dash(r.broke, `${r.broke}%`));
+      for (const x of [r.d20, r.d60]) tr.append(make("td", null, `${x.win}%`), make("td", directionClass(x.avg), signed(x.avg)));
       b1.appendChild(tr);
     }
     t1.appendChild(b1);
     const w1 = make("div", "scroll-x");
     w1.appendChild(t1);
-    const old = d.record[0], recent = d.record[1];
+    const [old, recent] = d.record.eras;
     box.append(w1, make("p", "sig-note",
-      `2012 年以後，訊號出現後 60 天平均漲 ${fmtNum(recent.d60.avg, 1)}%，比平常的 ${fmtNum(recent.base60.avg, 1)}% 好；但 2003～2011 年${old.d60.avg > old.base60.avg ? "差距不大" : "沒有比平常好"}，`
-      + `而且 ${old.n} 次裡有 ${old.broke} 次後來又破底（像 2008 年那種長空頭會一直失敗）。所以就算訊號成立也只適合分批試單，跌破低點就要停損。`));
+      `「帶量反攻」表現普通：60 天後上漲的比例 ${early.d60.win}%，大跌的時候隨便挑一天買也有 ${down.d60.win}%，而且 ${early.broke}% 後來又跌破低點。`
+      + `真正有差的是等站回月線和季線再買：價格比低點貴 ${fmtNum(late.cost, 0)}%，但只有 ${late.broke}% 又破底，20 天後 ${late.d20.win}% 上漲。不過 2003 年以來只有 ${late.n} 次，還不能當成一定。`),
+      make("p", "sig-note muted", `分段看帶量反攻的 60 天上漲比例：${old.name} ${old.d60.win}%（大跌中隨便買 ${old.base60.win}%），${recent.name} ${recent.d60.win}%（大跌中隨便買 ${recent.base60.win}%，只有 ${recent.n} 次，而且多半是長多頭）。`));
 
     const det = make("details");
     det.appendChild(make("summary", null, "最近 12 次底部訊號"));
@@ -181,7 +182,6 @@
     const w2 = make("div", "scroll-x");
     w2.appendChild(t2);
     det.appendChild(w2);
-    det.open = true;
     box.appendChild(det);
     if (d.surge_record) renderSurgeRecord(box, d.surge_record);
   }

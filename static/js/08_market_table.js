@@ -1,154 +1,81 @@
-  // ---------- market overview table ----------
+  // ---------- 漲跌排行、注意股與處置股：打開就是結果，沒有要選的東西 ----------
   function parseDayAll(raw) {
     return raw.map((r) => {
-      const close = parseFloat(r.ClosingPrice);
-      const change = parseFloat(r.Change);
-      const base = close - change;
-      const changePct = base ? (change / base) * 100 : 0;
-      return {
-        Code: r.Code,
-        Name: r.Name,
-        ClosingPrice: close,
-        Change: change,
-        ChangePct: changePct,
-        OpeningPrice: parseFloat(r.OpeningPrice),
-        HighestPrice: parseFloat(r.HighestPrice),
-        LowestPrice: parseFloat(r.LowestPrice),
-        TradeVolume: parseFloat(r.TradeVolume),
-      };
-    }).filter((r) => !Number.isNaN(r.ClosingPrice) && r.ClosingPrice > 0);
+      const close = parseFloat(r.ClosingPrice), change = parseFloat(r.Change), base = close - change;
+      return { code: r.Code, name: r.Name, close, pct: base ? (change / base) * 100 : 0, volume: parseFloat(r.TradeVolume) };
+    }).filter((r) => !Number.isNaN(r.close) && r.close > 0);
   }
 
-  async function loadDayAll() {
-    tableBody.innerHTML = `<tr><td colspan="8" class="empty">載入中…</td></tr>`;
+  async function fetchDayAll() {
+    if (!state.allRows.length) state.allRows = parseDayAll((await (await fetch("/api/day_all")).json()).data || []);
+    return state.allRows;
+  }
+
+  // 上市＋上櫃的收盤；每日行情還沒準備好的時候，先用只有上市的那份
+  async function fetchLatestDay() {
+    const d = await (await fetch("/api/latest_day")).json();
+    return d.data.length ? { rows: d.data, note: `${d.date.slice(5).replace("-", "/")} 收盤` } : { rows: await fetchDayAll(), note: "最近一個交易日收盤，還沒有上櫃的資料" };
+  }
+
+  // 一欄一張小表：股票、收盤、漲跌，最後一欄依主題不同
+  function rankTable(title, rows, lastHead, last, none) {
+    const box = make("div"), table = make("table"), tb = make("tbody");
+    box.appendChild(make("h4", null, title));
+    if (!rows.length) { box.appendChild(make("p", "page-note", none)); return box; }
+    table.innerHTML = `<thead><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>${lastHead}</th></tr></thead>`;
+    for (const r of rows) {
+      const tr = make("tr"), name = make("td", null, r.name);
+      name.appendChild(make("span", null, r.code));
+      tr.append(name, make("td", null, fmtNum(r.close)), r.pct == null ? make("td", null, "除權息") : make("td", directionClass(r.pct), signed(r.pct, 2)), make("td", null, last(r)));
+      tr.addEventListener("click", () => selectStock(r.code, r.name));
+      tb.appendChild(tr);
+    }
+    table.appendChild(tb);
+    box.appendChild(table);
+    return box;
+  }
+
+  // 載入中、失敗的處理都一樣，差別只在畫什麼
+  async function fillPage(box, draw) {
+    box.replaceChildren(make("div", "empty", "載入中…"));
     try {
-      const res = await fetch("/api/day_all");
-      const data = await res.json();
-      state.allRows = parseDayAll(data.data || []);
-      renderTable();
+      box.replaceChildren(...await draw());
     } catch (err) {
-      tableBody.innerHTML = `<tr><td colspan="8" class="empty">載入失敗</td></tr>`;
+      box.replaceChildren(make("div", "empty", "載入失敗，請關掉再打開一次"));
       console.error(err);
     }
   }
 
-  function renderTable() {
-    let rows = state.allRows;
-    const q = searchInput.value.trim().toLowerCase();
-    if (q) {
-      rows = rows.filter((r) => r.Code.toLowerCase().includes(q) || r.Name.toLowerCase().includes(q));
-    }
-
-    if (state.chip === "attention" || state.chip === "disposition") {
-      const set = state.chip === "attention" ? state.attentionSet : state.dispositionSet;
-      if (!set) {
-        tableBody.innerHTML = `<tr><td colspan="8" class="empty">載入中…</td></tr>`;
-        return;
-      }
-      rows = rows.filter((r) => set.has(r.Code));
-      if (q) rows = rows.filter((r) => r.Code.toLowerCase().includes(q) || r.Name.toLowerCase().includes(q));
-    } else if (state.sortKey) {
-      rows = [...rows].sort((a, b) => (a[state.sortKey] - b[state.sortKey]) * state.sortDir);
-      rows = rows.slice(0, 100);
-    } else if (!q) {
-      if (state.chip === "volume") {
-        rows = [...rows].sort((a, b) => b.TradeVolume - a.TradeVolume).slice(0, 20);
-      } else if (state.chip === "gainers") {
-        rows = [...rows].sort((a, b) => b.ChangePct - a.ChangePct).slice(0, 20);
-      } else if (state.chip === "losers") {
-        rows = [...rows].sort((a, b) => a.ChangePct - b.ChangePct).slice(0, 20);
-      }
-    } else {
-      rows = rows.slice(0, 100);
-    }
-
-    tableBody.innerHTML = "";
-    if (!rows.length) {
-      const msg = state.chip === "attention" ? "今日無注意股公告"
-        : state.chip === "disposition" ? "目前無處置股公告"
-        : "查無資料";
-      tableBody.innerHTML = `<tr><td colspan="8" class="empty">${msg}</td></tr>`;
-      return;
-    }
-    for (const r of rows) {
-      const tr = document.createElement("tr");
-      const cells = [
-        r.Code,
-        r.Name,
-        fmtNum(r.ClosingPrice),
-        null, // changePct, special
-        fmtNum(r.OpeningPrice),
-        fmtNum(r.HighestPrice),
-        fmtNum(r.LowestPrice),
-        fmtVolume(r.TradeVolume),
-      ];
-      cells.forEach((val, i) => {
-        const td = document.createElement("td");
-        if (i === 3) {
-          td.className = directionClass(r.ChangePct);
-          td.textContent = `${directionArrow(r.ChangePct)} ${fmtNum(Math.abs(r.ChangePct))}%`;
-        } else {
-          td.textContent = val;
-        }
-        tr.appendChild(td);
-      });
-      tr.addEventListener("click", () => selectStock(r.Code, r.Name));
-      tableBody.appendChild(tr);
-    }
+  function openMarketModal() {
+    openModal("漲跌排行", $("#marketCard"), () => fillPage($("#marketBody"), async () => {
+      const day = await fetchLatestDay();
+      $("#marketNote").textContent = `${day.note}。上市、上櫃的普通股，一天成交不到 500 張的不列。`;
+      // 排行只看普通股，不然成交量前幾名都是 ETF；一天成交不到 500 張的漲跌幅沒有意義
+      const rows = day.rows.filter((r) => r.pct != null && /^[1-9]\d{3}$/.test(r.code) && !r.name.includes("-DR") && r.volume >= 500000);
+      const top = (fn) => [...rows].sort(fn).slice(0, 20), vol = (r) => fmtVolume(r.volume);
+      return [rankTable("漲最多", top((a, b) => b.pct - a.pct), "成交量", vol), rankTable("跌最多", top((a, b) => a.pct - b.pct), "成交量", vol),
+        rankTable("成交量最大", top((a, b) => b.volume - a.volume), "成交量", vol)];
+    }));
   }
 
-  async function ensureAttentionLoaded() {
-    if (state.attentionSet) return;
-    const res = await fetch("/api/attention");
-    const data = await res.json();
-    state.attentionSet = new Set(data.data || []);
-    if (state.chip === "attention") renderTable();
+  function openWarnModal() {
+    openModal("注意股、處置股", $("#warnCard"), () => fillPage($("#warnBody"), async () => {
+      const [day, att, dis] = await Promise.all([fetchLatestDay(), ...["attention", "disposition"].map(async (x) => (await (await fetch(`/api/${x}`)).json()).data || [])]);
+      const by = new Map(day.rows.map((r) => [r.code, r])), pick = (codes) => codes.map((c) => by.get(c)).filter(Boolean); // 只留普通股，權證、可轉債不列
+      const now = new Date(), today = `${now.getFullYear() - 1911}/${String(now.getMonth() + 1).padStart(2, "0")}/${String(now.getDate()).padStart(2, "0")}`;
+      const until = new Map(dis.map((d) => [d.code, (d.period || "").split(/[～~]/).pop().trim()]).filter(([, end]) => end >= today).sort((a, b) => (a[1] < b[1] ? -1 : 1)));
+      const held = pick([...until.keys()]), warned = pick(att);
+      return [rankTable(`處置股（${held.length} 檔）`, held, "處置到", (r) => until.get(r.code).slice(-5), "目前沒有處置股。"),
+        rankTable(`最近公布的注意股（${warned.length} 檔）`, warned, "成交量", (r) => fmtVolume(r.volume), "最近一天沒有注意股公告。")];
+    }));
   }
-
-  async function ensureDispositionLoaded() {
-    if (state.dispositionSet) return;
-    const res = await fetch("/api/disposition");
-    const data = await res.json();
-    const map = new Set((data.data || []).map((d) => d.code));
-    state.dispositionSet = map;
-    if (state.chip === "disposition") renderTable();
-  }
-
-  document.querySelectorAll(".chips button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".chips button").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.chip = btn.dataset.filter;
-      state.sortKey = null;
-      if (state.chip === "attention") ensureAttentionLoaded();
-      if (state.chip === "disposition") ensureDispositionLoaded();
-      renderTable();
-    });
-  });
-
-  document.querySelectorAll("thead th[data-key]").forEach((th) => {
-    th.addEventListener("click", () => {
-      const key = th.dataset.key;
-      if (state.sortKey === key) {
-        state.sortDir *= -1;
-      } else {
-        state.sortKey = key;
-        state.sortDir = -1;
-      }
-      document.querySelectorAll("thead th").forEach((h) => h.classList.remove("sorted"));
-      th.classList.add("sorted");
-      renderTable();
-    });
-  });
-
-  searchInput.addEventListener("input", renderTable);
+  $("#navMarketBtn").addEventListener("click", openMarketModal);
+  $("#navWarnBtn").addEventListener("click", openWarnModal);
 
   $("#refreshBtn").addEventListener("click", () => {
     refreshQuotes();
     loadIndices();
     loadHomeTreemap();
-    if (marketLoaded) loadDayAll();
-    if (sectorLoaded) loadSectorFlow();
+    state.allRows = [];
     if (state.selectedCode) loadChart(state.selectedCode);
   });
-

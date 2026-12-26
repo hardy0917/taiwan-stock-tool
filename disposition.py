@@ -9,8 +9,16 @@ from indicators import compute_bollinger_now
 from market_data import fetch_stock_daily_rows
 
 
+def _tpex(name):
+    """櫃買中心開放資料。抓不到就當作沒有，不要讓上市的名單也跟著看不到。"""
+    try:
+        return fetch_json(f"https://www.tpex.org.tw/openapi/v1/{name}", ttl=1800)
+    except Exception:
+        return []
+
+
 def fetch_disposition():
-    """集中市場公布處置股票"""
+    """公布處置股票：上市＋上櫃"""
     url = "https://openapi.twse.com.tw/v1/announcement/punish"
     data = fetch_json(url, ttl=1800)
     out = {}
@@ -23,6 +31,14 @@ def fetch_disposition():
             "reason": row.get("ReasonsOfDisposition", ""),
             "period": row.get("DispositionPeriod", ""),
         }
+    for row in sorted(_tpex("tpex_disposal_information"), key=lambda r: r.get("DispositionPeriod", "")):  # 同一檔有兩筆時留較晚的
+        code, period = row.get("SecuritiesCompanyCode", ""), row.get("DispositionPeriod", "").split("~")
+        if code and len(period) == 2:   # 1151224~1151231 → 115/12/24～115/12/31，跟上市的寫法一樣
+            out[code] = {
+                "name": row.get("CompanyName", ""),
+                "reason": row.get("DispositionReasons", ""),
+                "period": "～".join(f"{x[:-4]}/{x[-4:-2]}/{x[-2:]}" for x in period),
+            }
     return out
 
 
@@ -65,7 +81,7 @@ def fetch_disposition_pullback_watch(level_threshold=5.0):
 
 
 def fetch_attention():
-    """集中市場當日公布注意股票"""
+    """當日公布注意股票：上市＋上櫃"""
     url = "https://openapi.twse.com.tw/v1/announcement/notice"
     data = fetch_json(url, ttl=1800)
     out = set()
@@ -73,28 +89,5 @@ def fetch_attention():
         code = row.get("Code", "")
         if code:
             out.add(code)
-    return out
-
-
-def fetch_margin_data():
-    """全市場當日融資融券餘額（一次請求）。放空篩選只需要融券相關欄位：
-    融券限額（沒有值或是 0，代表這檔股票根本不能用融券放空）、融券今日餘額
-    （目前已經被放空的張數）。額度使用率（餘額／限額）越高，代表能加碼放空的
-    空間越小，市場上已經有很多人卡位放空、軋空風險也可能較高。"""
-    url = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
-    data = fetch_json(url, ttl=1800)
-    out = {}
-    for row in data:
-        code = row.get("股票代號", "")
-        if not code:
-            continue
-        limit = safe_float(row.get("融券限額"))
-        balance = safe_float(row.get("融券今日餘額"))
-        out[code] = {
-            "margin_short_limit": limit,
-            "margin_short_balance": balance,
-            "margin_short_usage_pct": (
-                round(balance / limit * 100, 1) if limit and limit > 0 and balance is not None else None
-            ),
-        }
+    out.update(row["SecuritiesCompanyCode"] for row in _tpex("tpex_trading_warning_information") if row.get("SecuritiesCompanyCode"))
     return out

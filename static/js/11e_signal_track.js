@@ -1,4 +1,4 @@
-  // ---------- 名單的過去成績（後端在 signal_track.py，畫在「今日進場訊號」視窗的第二個分頁） ----------
+  // ---------- 名單的過去成績（後端在 signal_track.py） ----------
   const TRACK_VERDICTS = {
     few: { text: "筆數還太少", cls: "idle" },
     beat: { text: "明顯贏過隨便買", cls: "long" },
@@ -6,21 +6,7 @@
     lose: { text: "沒有贏過隨便買", cls: "warn" },
   };
   const TRACK_PAGE = 40;
-  let trackData = null, trackGroup = null, trackFilter = "all", trackShown = TRACK_PAGE, trackChart = null, trackRedraw = null;
-
-  function segButtons(items, current, onPick, label) {
-    const seg = make("div", "seg");
-    seg.setAttribute("role", "group");
-    seg.setAttribute("aria-label", label);
-    for (const [id, text] of items) {
-      const b = make("button", id === current ? "active" : "", text);
-      b.type = "button";
-      b.setAttribute("aria-pressed", String(id === current));
-      b.addEventListener("click", () => { if (id !== current) onPick(id); });
-      seg.appendChild(b);
-    }
-    return seg;
-  }
+  let trackData = null, trackShown = TRACK_PAGE, trackChart = null, trackRedraw = null;
 
   // 「最近這套規則準不準」：正式追蹤累積夠了就用正式的，不然先用回頭補算的
   function recentRecord(track, ruleName) {
@@ -29,7 +15,13 @@
     return past && past.n >= 30 ? { ...past, label: `最近 ${track.past.days} 個交易日（回頭補算）` } : null;
   }
 
-  async function openTrackTab(box) {
+  function openTrackModal() {
+    openModal("訊號的過去成績", $("#trackCard"), loadTrack);
+  }
+  $("#navTrackBtn").addEventListener("click", openTrackModal);
+
+  async function loadTrack() {
+    const box = $("#trackBody");
     if (!trackData) box.appendChild(make("div", "empty", "載入中…"));
     try {
       trackData = await (await fetch("/api/signal_track")).json();
@@ -37,7 +29,7 @@
       console.error("signal_track failed", err);
       if (!trackData) trackData = { error: "讀取失敗，請稍後再打開一次" };
     }
-    if (box.isConnected) renderTrack(box);
+    renderTrack(box);
   }
 
   function renderTrack(box) {
@@ -47,14 +39,11 @@
       box.appendChild(make("div", "empty", d.error ? `還算不出成績，稍後會自動再試（${d.error}）` : d.message || "正在準備，第一次要往回補 60 天的名單，大約 1 分鐘"));
       return;
     }
-    const { live, past } = d.groups;
-    if (!trackGroup) trackGroup = live.summary.n || !past.summary.n ? "live" : "past";
-    const g = d.groups[trackGroup], s = g.summary, redraw = () => { trackShown = TRACK_PAGE; renderTrack(box); };
-    if (past.summary.n) {
-      box.appendChild(segButtons([["live", `${scanDay(d.start)} 起追蹤`], ["past", "之前 60 天（補算）"]], trackGroup, (id) => { trackGroup = id; redraw(); }, "看哪一段的成績"));
-    }
-    if (trackGroup === "past") {
-      box.appendChild(make("p", "sig-note", "這段是用現在的資料回頭補算的，規則也是看過這段行情才定的，所以只能參考，不能當證明。"));
+    // 正式追蹤的筆數夠多才用它，不然先看往回補算的 60 天
+    const { live, past } = d.groups, usePast = live.summary.n < 30 && past.summary.n > 0;
+    const g = usePast ? past : live, s = g.summary;
+    if (usePast) {
+      box.appendChild(make("p", "page-note", `${scanDay(d.start)} 開始正式記名單，目前只有 ${live.summary.n} 筆，還太少。下面先看之前 60 天往回補算的成績：規則是看過這段行情才定的，只能參考，不能當證明。`));
     }
     if (!s.n) {
       box.appendChild(make("div", "empty", `${scanDay(d.start)} 開始記名單，目前記了 ${g.days} 天${s.wait ? `，有 ${s.wait} 檔等下一個交易日開盤進場` : "，還沒有股票進場"}。`));
@@ -100,9 +89,7 @@
         + (unknown ? `有 ${fmtNum(unknown, 0)} 筆還沒有 0050 資料，稍後會補上。` : "")));
     }
     box.appendChild(make("h4", null, "每一筆"));
-    const isOpen = (p) => p.state === "open" || p.state === "wait";
-    const list = g.picks.filter((p) => trackFilter === "all" || (trackFilter === "open") === isOpen(p));
-    box.appendChild(segButtons([["all", "全部"], ["open", "進行中"], ["done", "已結束"]], trackFilter, (id) => { trackFilter = id; redraw(); }, "篩選每一筆"));
+    const list = g.picks;
     box.appendChild(list.length ? trackTable(list.slice(0, trackShown)) : make("p", "sig-note", "沒有符合的。"));
     if (list.length > trackShown) {
       const more = make("button", "ghost more", `再看 ${Math.min(TRACK_PAGE, list.length - trackShown)} 筆（共 ${fmtNum(list.length, 0)} 筆）`);
