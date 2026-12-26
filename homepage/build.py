@@ -14,9 +14,10 @@ ROOT = HERE.parent
 REPO = "https://github.com/hardy0917/taiwan-stock-tool"
 load = lambda p: json.loads((ROOT / p).read_text(encoding="utf-8"))
 M, S, G = load("radar/methods_stats.json"), load("radar/strategy_stats.json"), load("signal_stats.json")["rules"]
+C = load("radar/compare_stats.json")
 PERIODS = M["periods"]
 
-# 舊配對：用 radar/pairs.py 的規則、近 60 天選配對，重跑 2018～2026（2026-12-25），報酬以兩邊總投入計
+# 舊配對（程式已移除）：近 60 天選配對，重跑 2018～2026（2026-12-25），報酬以兩邊總投入計
 OLD_PAIR = dict(win=(39, 38, 38), avg=(-0.00299, -0.00597, -0.00747))
 # 今日進場訊號往回補算 60 個交易日（signal_track 的 past），2026-12-24
 TRACK = dict(range="2026/9/24～12/23", n=903, avg=-7.3, base=-5.5)
@@ -32,9 +33,9 @@ def rows():
     E = lambda t: next([x[y]["avg"] for y in ("holdout", "research")] for x in S["existing"] if t in x["label"])
     D = lambda k, r: [G[k][r][x]["avg"] / 100 for x in ("a", "b")]
     out = [("處置股一多一空", "使用中", P("pair")), ("處置股做多", "使用中", P("disposal")), ("營收強勢股", "使用中", P("revenue")),
-           ("處置前強勢股", "使用中", R("disposal")), ("投信認養股拉回", "沒通過，只觀察", R("trust")),
+           ("處置前強勢股", "使用中", R("disposal")), ("投信認養股拉回", "沒通過，移除", R("trust")),
            ("超跌反彈（日 K）", "證據還不夠", D("1d", "rebound")), ("順勢突破（日 K）", "證據還不夠", D("1d", "breakout")), ("順勢突破（60 分 K）", "證據還不夠", D("60m", "breakout")),
-           ("多空配對（舊版）", "停用", OLD_PAIR["avg"]), ("放空篩選", "停用", E("放空篩選")), ("高點反轉黑 K 放空", "停用", E("高點反轉")),
+           ("多空配對（舊版）", "移除", OLD_PAIR["avg"]), ("放空篩選", "移除", E("放空篩選")), ("高點反轉黑 K 放空", "移除", E("高點反轉")),
            ("法人買超", "只用來篩選", E("法人買超")), ("選股篩選", "只用來篩選", E("選股篩選")),
            ("開盤突破（5 分 K）", "不單獨使用", D("5m", "breakout")), ("轉弱跌破放空（日 K）", "只提醒避開", D("1d", "breakdown"))]
     for n, _, v in out:
@@ -126,6 +127,20 @@ def svg_revenue():
     return s + T(340, 226, "月營收創新高", "end", "var(--upt)", 700) + T(20, 319, "近 12 個月營收", f="var(--mute)") + "</svg>"
 
 
+def patterns():
+    """12 種常見線型在三種 K 線的成績，每種線型把各段期間合起來算。"""
+    pool = lambda ps, k: sum(p[k] * p["n"] for p in ps) / sum(p["n"] for p in ps)
+    out = ""
+    for k, name in (("day", "日 K"), ("m60", "60 分 K"), ("m5", "5 分 K 當沖")):
+        R = [r["periods"] for r in C["common"][k]["rows"]]
+        win, any_, avg = ([pool(p, x) for p in R] for x in ("win", "any_win", "avg"))
+        lo, hi = min(avg), max(avg)
+        rg = lambda v: "～".join(dict.fromkeys(f"{x * 100:.0f}" for x in (min(v), max(v)))) + "%"
+        note = "只有不到 3 個月的資料，剛好又是大跌，只能參考。" if k == "m5" else ""
+        out += f'<div><h3>{name}</h3><p class="n">{rg(win)}</p><p>12 種線型的勝率。同一時間隨便買一檔是 {rg(any_)}。平均每筆 {num(lo)}%～{num(hi)}%。{note}</p></div>'
+    return out
+
+
 def page():
     d, n = M["disposal"], M["disposal"]["new_rule"]
     bad = next(y for y in d["years"] if y["label"] == "2022")
@@ -138,13 +153,13 @@ def page():
            ("多空配對（舊版）", span(OLD_PAIR["avg"], num, "%"), f"等兩檔股票的價差縮小。勝率只有 {min(OLD_PAIR['win'])}～{max(OLD_PAIR['win'])}%，扣掉成本後三段期間都賠。")]
     limits = [("過去有效，不代表以後有效", "規則是從很多組合裡挑出來的，實際成績可能比測試差。"),
               ("成績會稍微偏好", "歷史資料裡沒有已經下市的股票。"),
-              ("最近這段行情不好做", f"「今日進場訊號」在 {TRACK['range']} 往回算 {TRACK['n']} 筆，平均每筆賠 {abs(TRACK['avg'])}%，同期隨便買賠 {abs(TRACK['base'])}%。"),
+              ("最近這段行情不好做", f"「全市場進場訊號」在 {TRACK['range']} 往回算 {TRACK['n']} 筆，平均每筆賠 {abs(TRACK['avg'])}%，同期隨便買賠 {abs(TRACK['base'])}%。"),
               ("成交會有落差", "用隔天開盤價計算，實際買到的價格不一定一樣。")]
-    menu = [("今日", [("今日進場訊號", "每天收盤後掃全市場"), ("明日觀察清單", "整理隔天要看的股票"), ("重點新聞", "濾掉廣告和重複的消息")]),
+    menu = [("今日", [("明日進場清單", "所有方法的進場股票放在一張表"), ("全市場進場訊號", "每天收盤後掃全市場"), ("重點新聞", "濾掉廣告和重複的消息")]),
             ("個股", [("走勢圖", "日 K、60 分 K、5 分 K 和均線"), ("進出場位置", "進場、停損、出場標在圖上"), ("分點籌碼", "哪些券商分點在買賣"), ("量化評估", "和全市場比動能、風險")]),
-            ("選股", [("策略選股", "上面三個方法的每日名單"), ("選股篩選", "用趨勢、營收、本益比縮小範圍"), ("處置股回檔", "處置股跌回月線以下")]),
-            ("籌碼", [("隔日沖分點", "漲停股是誰買的，隔天可能賣"), ("法人買超", "外資、投信連續買進的股票"), ("大戶持股", "千張大戶每週增減")]),
-            ("市場", [("大盤底部訊號", "止跌到反攻走到第幾步"), ("產業資金流向", "會動的泡泡圖，看資金往哪走"), ("族群強度", "各產業強弱排行"), ("抄底雷達", "相似行情之後的漲跌")])]
+            ("選股", [("哪種方法比較準", "所有方法的勝率放在一起比"), ("處置股、營收強勢股、一多一空", "一個方法一個畫面"), ("拉回低接篩選", "用趨勢、營收、本益比縮小範圍"), ("處置股回檔觀察", "處置股跌回月線以下")]),
+            ("籌碼", [("隔日沖分點", "漲停股是誰買的，隔天可能賣"), ("法人買超", "外資、投信連續買進的股票")]),
+            ("市場", [("大盤壓力支撐", "上面、下面各有哪些關卡"), ("大盤底部訊號", "止跌到反攻走到第幾步"), ("族群強度", "現在最強的 5 個族群"), ("產業資金流向", "會動的泡泡圖，看資金往哪走"), ("抄底雷達", "相似行情之後的漲跌")])]
     parts = dict(
         REPO=REPO, MAP=chart(), ASOF=M["range"][1].replace("-", "/"),
         SVG_DISPOSAL=svg_disposal(), SVG_PAIR=svg_pair(), SVG_REVENUE=svg_revenue(),
@@ -153,6 +168,7 @@ def page():
         NOTE_PAIR="大盤漲的時候會少賺。放空那一檔要能融券，實際能不能空以券商為準；兩邊都沒有停損，最慘一組賠將近一半。",
         NOTE_REVENUE="三個方法裡證據最弱的一個：2018～2021 那段贏隨便買的幅度，在統計上不夠明顯。",
         OFF="".join(f'<div><h3>{a}</h3><p class="n">{b}</p><p>平均每筆。{c}</p></div>' for a, b, c in off),
+        PATTERNS=patterns(), TRIED=f"{sum(x['tried'] for x in C['combos']) / 1e4:.0f}", KEPT=str(sum(x["kept"] for x in C["combos"])), PASSED="一組都沒過" if not any(x["passed"] for x in C["combos"]) else "只有少數通過",
         LIMITS="".join(f"<dt>{a}</dt><dd>{b}</dd>" for a, b in limits),
         MENU="".join(f'<div><h3>{g}</h3>' + "".join(f"<p>{a}<small>{b}</small></p>" for a, b in items) + "</div>" for g, items in menu))
     html = (HERE / "template.html").read_text(encoding="utf-8")

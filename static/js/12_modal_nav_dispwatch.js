@@ -14,8 +14,6 @@
   }
 
   function reloadAllData() {
-    if (marketLoaded) loadDayAll();
-    if (sectorLoaded) loadSectorFlow();
     refreshQuotes();
     if (state.selectedCode) {
       loadSignals(state.selectedCode);
@@ -107,28 +105,24 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
   // ---------- 主選單的選項：彈窗叫出對應區塊，不用滑滾輪找（選單開合在 12d_main_nav.js） ----------
-  function openDailyWatchlistModal() {
-    openModal("明日觀察清單", $("#dailyWatchlistCard"));
-  }
   function openWatchlistModal() {
     openModal("觀察清單", $("#watchlistCard"), loadSignalBriefs);
   }
   function openChartModal() {
     openModal("走勢圖", $("#chartCard"));
   }
+  // 兩個篩選器打開就直接跑預設條件（伺服器每 30 分鐘會先算好），要改條件的在頁面最下面
   function openScreenerModal() {
-    openModal("選股：拉回低接 + 財務體質", $("#screenerCard"));
+    openModal("拉回低接篩選", $("#screenerCard"), () => { if (!screenerResults.length) runScreener(); });
   }
-  function openShortScreenerModal() {
-    openModal("放空篩選（已停用）", $("#shortScreenerCard"));
-  }
+  let institutionalLoaded = false;
   function openInstitutionalScreenerModal() {
-    openModal("選股：法人／投信連續買超 + 本益比不高", $("#institutionalScreenerCard"));
+    openModal("法人買超", $("#institutionalScreenerCard"), () => {
+      if (!institutionalLoaded) { institutionalLoaded = true; runInstitutionalScreener(); }
+    });
   }
-  $("#navDailyWatchlistBtn").addEventListener("click", openDailyWatchlistModal);
   $("#navWatchlistBtn").addEventListener("click", openWatchlistModal);
   $("#navScreenerBtn").addEventListener("click", openScreenerModal);
-  $("#navShortScreenerBtn").addEventListener("click", openShortScreenerModal);
   $("#navInstitutionalScreenerBtn").addEventListener("click", openInstitutionalScreenerModal);
 
   // ---------- 主選單：美元/日圓、美元/台幣快速叫出走勢圖並直接帶入匯率 ----------
@@ -139,27 +133,7 @@
   $("#navUsdJpyBtn").addEventListener("click", () => jumpToFxChart("usdjpy", "美元／日圓"));
   $("#navUsdTwdBtn").addEventListener("click", () => jumpToFxChart("usdtwd", "美元／新台幣"));
 
-  // ---------- 產業資金流向／市場總覽：按按鈕才彈窗＋才載入資料 ----------
-  let sectorLoaded = false, marketLoaded = false;
-
-  function openSectorModal() {
-    openModal("產業資金流向", $("#sectorFlowContent"), () => {
-      if (!sectorLoaded) { sectorLoaded = true; loadSectorFlow(); }
-    });
-  }
-  function openMarketModal() {
-    openModal("市場總覽（前一交易日收盤資料）", $("#marketOverviewContent"), () => {
-      if (!marketLoaded) { marketLoaded = true; loadDayAll(); }
-    });
-  }
-  $("#toggleSectorBtn").addEventListener("click", openSectorModal);
-  $("#toggleMarketBtn").addEventListener("click", openMarketModal);
-  $("#navSectorBtn").addEventListener("click", openSectorModal);
-  $("#navMarketBtn").addEventListener("click", openMarketModal);
-
   // ---------- 處置股回檔觀察 ----------
-  let dispWatchResults = [];
-
   async function loadDispWatch() {
     const status = $("#dispWatchStatus");
     const table = $("#dispWatchTable");
@@ -171,8 +145,6 @@
       const res = await fetch("/api/disposition_watch");
       const data = await res.json();
       const rows = data.data || [];
-      dispWatchResults = rows;
-      renderDailyWatchlist();
       if (!rows.length) {
         status.textContent = "目前沒有處置股回檔到布林中線以下";
         return;
@@ -215,11 +187,10 @@
 
   let dispWatchLoaded = false;
   function openDispWatchModal() {
-    openModal("處置股回檔觀察", $("#dispWatchContent"), () => {
+    openModal("處置股回檔觀察", $("#dispWatchCard"), () => {
       if (!dispWatchLoaded) { dispWatchLoaded = true; loadDispWatch(); }
     });
   }
-  $("#toggleDispWatchBtn").addEventListener("click", openDispWatchModal);
   $("#navDispWatchBtn").addEventListener("click", openDispWatchModal);
 
   // ---------- 產業成分股（點熱力圖格子跳出該產業所有股票，可選擇性掃描做多／做空訊號） ----------
@@ -323,128 +294,3 @@
     $("#sectorStocksTitle").textContent = `產業成分股：${industry}`;
     openModal(`產業成分股：${industry}`, $("#sectorStocksCard"), () => loadSectorStocks(industry));
   }
-
-  // ---------- 明日觀察清單（彙整選股高分 + 處置股回檔） ----------
-  const dailyWatchlistStatus = $("#dailyWatchlistStatus");
-  const dailyWatchlistTable = $("#dailyWatchlistTable");
-  const dailyWatchlistBody = $("#dailyWatchlistBody");
-  let dailyWatchlistGenerated = false;
-
-  function renderDailyWatchlist() {
-    if (!dailyWatchlistGenerated) return;
-
-    const trendRows = screenerResults
-      .filter((r) => r.fit_score >= 3 && !r.is_disposition && !r.is_attention && !r.distribution_risk)
-      .sort((a, b) => b.fit_score - a.fit_score)
-      .slice(0, 15);
-    const pullbackRows = dispWatchResults;
-
-    if (!trendRows.length && !pullbackRows.length) {
-      dailyWatchlistStatus.textContent = "目前沒有符合條件的觀察標的（選股高分股或處置股回檔）";
-      dailyWatchlistStatus.style.display = "block";
-      dailyWatchlistTable.style.display = "none";
-      return;
-    }
-
-    dailyWatchlistBody.innerHTML = "";
-
-    const textCell = (text, alignLeft) => {
-      const td = document.createElement("td");
-      if (alignLeft) td.style.textAlign = "left";
-      td.textContent = text;
-      return td;
-    };
-
-    for (const r of trendRows) {
-      const tr = document.createElement("tr");
-      const catTd = document.createElement("td");
-      catTd.style.textAlign = "left";
-      const catBadge = document.createElement("span");
-      catBadge.className = "badge category-trend";
-      catBadge.textContent = "多頭訊號";
-      catTd.appendChild(catBadge);
-      tr.appendChild(catTd);
-      tr.appendChild(textCell(r.code, true));
-      tr.appendChild(textCell(r.name, true));
-      tr.appendChild(textCell(r.industry, true));
-      const scoreTd = document.createElement("td");
-      scoreTd.className = r.fit_score > 0 ? "pos" : r.fit_score < 0 ? "neg" : "flat";
-      scoreTd.style.fontWeight = "700";
-      scoreTd.textContent = (r.fit_score > 0 ? "+" : "") + r.fit_score;
-      tr.appendChild(scoreTd);
-      tr.appendChild(textCell(fmtNum(r.close)));
-      tr.appendChild(textCell(fmtNum(r.entry_ref_price)));
-      const badgeCell = document.createElement("td");
-      badgeCell.style.textAlign = "left";
-      if (r.chip_revenue_divergence) {
-        const b = document.createElement("span");
-        b.className = "badge attention";
-        b.textContent = "⚠ 籌碼營收背離";
-        badgeCell.appendChild(b);
-      }
-      if (r.pe_high) {
-        const b = document.createElement("span");
-        b.className = "badge attention";
-        b.textContent = "本益比偏高";
-        badgeCell.appendChild(b);
-      }
-      if (!r.chip_revenue_divergence && !r.pe_high) {
-        badgeCell.textContent = "-";
-      }
-      tr.appendChild(badgeCell);
-      tr.addEventListener("click", () => selectStock(r.code, r.name));
-      dailyWatchlistBody.appendChild(tr);
-    }
-
-    for (const r of pullbackRows) {
-      const tr = document.createElement("tr");
-      const catTd = document.createElement("td");
-      catTd.style.textAlign = "left";
-      const catBadge = document.createElement("span");
-      catBadge.className = "badge category-pullback";
-      catBadge.textContent = "處置回檔";
-      catTd.appendChild(catBadge);
-      tr.appendChild(catTd);
-      tr.appendChild(textCell(r.code, true));
-      tr.appendChild(textCell(r.name, true));
-      tr.appendChild(textCell("-", true));
-      const levelTd = document.createElement("td");
-      levelTd.style.fontWeight = "700";
-      levelTd.textContent = `位階 ${r.boll_level}`;
-      tr.appendChild(levelTd);
-      tr.appendChild(textCell(fmtNum(r.close)));
-      tr.appendChild(textCell(fmtNum(r.boll_middle)));
-      const badgeCell = document.createElement("td");
-      badgeCell.style.textAlign = "left";
-      const b = document.createElement("span");
-      b.className = "badge disposition";
-      b.textContent = r.disposition_reason || "處置股";
-      badgeCell.appendChild(b);
-      tr.appendChild(badgeCell);
-      tr.addEventListener("click", () => {
-        state.showBollinger = true;
-        $("#bollingerToggle").checked = true;
-        selectStock(r.code, r.name);
-      });
-      dailyWatchlistBody.appendChild(tr);
-    }
-
-    dailyWatchlistStatus.style.display = "none";
-    dailyWatchlistTable.style.display = "table";
-  }
-
-  $("#genDailyWatchlistBtn").addEventListener("click", async () => {
-    const btn = $("#genDailyWatchlistBtn");
-    dailyWatchlistGenerated = true;
-    btn.disabled = true;
-    dailyWatchlistStatus.textContent = "產生中，掃描全市場並檢查處置股回檔中，可能需要 30-60 秒…";
-    dailyWatchlistStatus.style.display = "block";
-    dailyWatchlistTable.style.display = "none";
-    try {
-      await Promise.all([runScreener(), loadDispWatch()]);
-      renderDailyWatchlist();
-    } finally {
-      btn.disabled = false;
-    }
-  });
-

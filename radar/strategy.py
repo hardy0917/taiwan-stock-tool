@@ -24,6 +24,7 @@ MIN_AMT = 3e7     # 20 日均成交額 3,000 萬以上
 MIN_PRICE = 10
 TRACK_DAYS = 45   # 往回追蹤幾個交易日的訊號
 STATS = TPL_DIR.parent / "strategy_stats.json"
+COMPARE = TPL_DIR.parent / "compare_stats.json"   # 常見線型的回測，compare_backtest.py 產生
 
 RULES = {
     "trust": dict(name="投信認養股拉回", tp=0.05, sl=0.10, hold=20),
@@ -31,6 +32,7 @@ RULES = {
 }
 BONUS = [("top10", "投信買超前 10%"), ("tr5", "投信近 5 日也在買"), ("fr20", "外資 20 日也買超"), ("ma60", "站在季線上"), ("amt", "日均成交額 1 億以上")]
 MIN_SCORE = 4     # 投信拉回：5 項加分至少要有 4 項
+LIVE = ("disposal",)  # 頁面上只列驗收通過的；投信那套沒過，規則留著給回測對照用
 
 
 def load(con, start="0000"):
@@ -176,6 +178,14 @@ def verdict(r):
     return dict(level="fail", text=f"驗收沒過，不要照著買：{nums}。研究期的高勝率主要來自那段行情。")
 
 
+def today(data):
+    """首頁那一列用的摘要：下個交易日可以買哪些、還有幾筆沒賣。內容跟「明日進場清單」頁一致。"""
+    m = data["methods"]
+    buy = [r for r in m["disposal"] if r["state"] == "buy"] + data["picks"]["disposal"] + ([r for r in m["revenue"] if not r["holding"]] if m["market"]["ok"] else [])
+    hold = [r for rows in (m["track"]["disposal"], data["track"]["disposal"], m["track"]["revenue"], m["track"]["pair"]) for r in rows if r["why"] == "持有中"]
+    return dict(date=data["date"], buy=list({r["code"]: r["name"] for r in buy}.values()), hold=len(hold))
+
+
 def main():
     con = db()
     try:
@@ -191,20 +201,23 @@ def main():
     ma20 = tx.rolling(20).mean()
     recent = pd.Series(days >= days[-TRACK_DAYS], index=days)
     track = {}
-    for key, rule in RULES.items():
+    for key in LIVE:
+        rule = RULES[key]
         t = simulate(P, S[key].mul(recent, axis=0).astype(bool), rule, live=True)
         track[key] = [dict(r, name=names.get(r["code"], r["code"])) for r in t.astype(object).where(t.notna(), None).to_dict("records")][::-1]
     stats = json.loads(STATS.read_text(encoding="utf-8")) if STATS.exists() else None
     data = clean(dict(
         generated_at=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), date=days[-1], inst_date=P["inst_ok"][P["inst_ok"]].index.max() if P["inst_ok"].any() else None,
         taiex=dict(close=tx.get(days[-1]), ma20=ma20.get(days[-1])), rules=RULES, bonus=BONUS, min_score=MIN_SCORE, cost=COST, track_days=TRACK_DAYS,
-        methods=new, picks=picks(P, dict(S, ready=F["ready"] & ~S["trust"]), F, names), track=track, stats=stats,
-        verdict={k: verdict(stats["rules"][k].get("holdout")) for k in RULES} if stats else {}))
+        methods=new, picks=picks(P, {k: S[k] for k in LIVE}, F, names), track=track, stats=stats,
+        compare=json.loads(COMPARE.read_text(encoding="utf-8")) if COMPARE.exists() else None,
+        verdict={k: verdict(stats["rules"][k].get("holdout")) for k in LIVE} if stats else {}))
     html = (TPL_DIR / "strategy_template.html").read_text(encoding="utf-8")
     blob = json.dumps(data, ensure_ascii=False, allow_nan=False).replace("</", "<\\/")
+    (REPORT_DIR / "today.json").write_text(json.dumps(today(data), ensure_ascii=False), encoding="utf-8")
     out = REPORT_DIR / "strategy.html"
     out.write_text(html.replace("/*__DATA__*/null", blob), encoding="utf-8")
-    print(f"策略選股 {days[-1]}：" + "、".join(f"{r['name']} {len(data['picks'][k])} 檔" for k, r in RULES.items()) + f" → {out}")
+    print(f"策略選股 {days[-1]}：" + "、".join(f"{RULES[k]['name']} {len(data['picks'][k])} 檔" for k in LIVE) + f" → {out}")
 
 
 if __name__ == "__main__":

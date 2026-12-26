@@ -45,7 +45,6 @@ _JOBS = [
     ("sector_flow", lambda: sector_flow.fetch_sector_flow(), 300),
     ("disposition", lambda: disposition.fetch_disposition(), 1800),
     ("attention", lambda: sorted(disposition.fetch_attention()), 1800),  # set 不能存進 JSON，排程階段先轉成排序過的 list
-    ("margin_data", lambda: disposition.fetch_margin_data(), 1800),
     ("disposition_watch", lambda: disposition.fetch_disposition_pullback_watch(), 900),
     ("monthly_revenue", lambda: fundamentals.fetch_monthly_revenue(), 3600),
     ("eps", lambda: fundamentals.fetch_eps(), 3600),
@@ -56,10 +55,9 @@ _JOBS = [
         market_data.fetch_stock_directory(), market_data.fetch_stock_day_all()), 900),
     ("market_bottom", lambda: market_bottom.get_market_bottom(), 300),
     ("screener_default", lambda: screeners.run_screener(
-        boll_level_threshold=3.0, trend_days=10, long_term=False, min_trade_value=30_000_000), 1800),
-    ("short_screener_default", lambda: screeners.run_short_screener(min_trade_value=10_000_000), 900),
-    ("reversal_screener_default", lambda: screeners.run_reversal_short_screener(
-        near_high_pct=3.0, min_shadow_ratio=1.0, min_trade_value=30_000_000), 1800),
+        boll_level_threshold=5.0, trend_days=10, long_term=False, min_trade_value=30_000_000), 1800),
+    ("institutional_default", lambda: screeners.run_institutional_screener(
+        min_streak_days=3, max_pe=20, min_trade_value=10_000_000), 1800),
 ]
 
 

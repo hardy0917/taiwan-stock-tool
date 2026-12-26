@@ -19,3 +19,6 @@ a { color: var(--link); }
 .tag.ok { color: var(--link); }
 .ctl button.on { background: var(--accent-bg); border-color: var(--accent); }
 .tbl tr:hover td { background: var(--chip); }
+.upd-btn { background: none !important; border: 0; padding: 0 !important; margin-left: 6px; color: var(--link) !important; font: inherit; cursor: pointer; }
+.upd-btn:hover { text-decoration: underline; }
+.framed h1 { display: none; } /* 放在主站彈窗裡時，彈窗已經有標題 */

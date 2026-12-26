@@ -1,5 +1,5 @@
-  // ---------- 今日進場訊號：全市場掃描（後端在 signal_scan.py，每天收盤後自動更新） ----------
-  let scanData = null, scanTimer = null, scanTab = "list";
+  // ---------- 全市場進場訊號：全市場掃描（後端在 signal_scan.py，每天收盤後自動更新） ----------
+  let scanData = null, scanTimer = null;
   const scanDay = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
 
   async function loadSignalScan() {
@@ -9,7 +9,7 @@
       scanData = await (await fetch("/api/signal_scan")).json();
       if (!scanData.date) wait = 5000; // 第一次使用正在準備資料，常看一下進度
       renderScanBanner();
-      if ($("#scanCard").offsetParent && scanTab === "list") renderScanModal(); // 成績分頁不重畫，免得看到一半跳回最上面
+      if ($("#scanCard").offsetParent) renderScanModal();
     } catch (err) {
       console.error("loadSignalScan failed", err);
     }
@@ -20,17 +20,16 @@
     const el = $("#homeScan"), d = scanData;
     const before = el.offsetHeight;
     el.innerHTML = "";
-    el.appendChild(make("b", null, "今日進場訊號"));
+    el.appendChild(make("b", null, "全市場進場訊號"));
     if (!d.date) {
       el.appendChild(make("span", "muted", d.status === "error" ? "掃描失敗，稍後會自動再試" : `準備中：${d.message || "讀取全市場資料"}`));
     } else {
       el.appendChild(make("span", d.new.length ? "scan-count" : "muted",
         d.new.length ? `${scanDay(d.date)} 收盤有 ${d.new.length} 檔剛出現訊號` : `${scanDay(d.date)} 收盤沒有新訊號`));
       for (const r of d.new.slice(0, 5)) el.appendChild(make("span", "scan-name", r.name));
-      if (d.recent.length) el.appendChild(make("span", "muted", `近 5 天進場、還在進行 ${d.recent.length} 檔`));
     }
     const rec = d.date && recentRecord(d.track, d.rules?.[d.market_up ? "breakout" : "rebound"]?.name);
-    if (rec) el.appendChild(make("span", rec.avg < 0 || rec.avg < rec.base ? "scan-bad" : "muted", `這套規則近期平均每筆 ${signed(rec.avg, 1)}`));
+    if (rec) el.appendChild(make("span", rec.avg < 0 || rec.avg < rec.base ? "scan-bad" : "muted", `近期平均每筆 ${signed(rec.avg, 1)}`));
     el.appendChild(make("span", "go", "看清單 →"));
     if (el.offsetHeight !== before) fitHomeHeight(); // 這一列的高度變了，下面的格子要重新量
   }
@@ -118,8 +117,7 @@
   function renderScanModal() {
     const root = $("#scanBody"), d = scanData, box = make("div");
     root.innerHTML = "";
-    root.append(segButtons([["list", "今日名單"], ["track", "過去成績"]], scanTab, (id) => { scanTab = id; renderScanModal(); }, "切換名單和成績"), box);
-    if (scanTab === "track") { openTrackTab(box); return; }
+    root.appendChild(box);
     if (!d?.date) {
       const p = make("div", "empty");
       p.append(make("div", null, d?.status === "error" ? `掃描失敗，15 分鐘內會自動再試（${d.message}）` : d?.message || "正在讀取資料…"));
@@ -147,7 +145,7 @@
           `${rec.label}，「${rec.name}」${fmtNum(rec.n, 0)} 筆平均 ${signed(rec.avg, 1)}，同期隨便買是 ${signed(rec.base, 1)}。${bad ? "這套規則最近是失效的，看到名單不要急著買。" : ""}`);
         const go = make("button", "ghost more", "看過去成績 →");
         go.type = "button";
-        go.addEventListener("click", () => { scanTab = "track"; renderScanModal(); });
+        go.addEventListener("click", openTrackModal);
         p.appendChild(go);
         box.appendChild(p);
       }
@@ -180,8 +178,7 @@
   }
 
   function openScanModal() {
-    scanTab = "list";
-    openModal("今日進場訊號", $("#scanCard"), renderScanModal);
+    openModal("全市場進場訊號", $("#scanCard"), renderScanModal);
   }
   $("#navScanBtn").addEventListener("click", openScanModal);
   $("#homeScan").addEventListener("click", openScanModal);

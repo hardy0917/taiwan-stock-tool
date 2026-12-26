@@ -7,11 +7,13 @@
   loadMarketBottom();
   loadNews();
   loadSignalScan(); // 之後自己排下一次更新
+  loadHomeToday();
   monitorHealth();
   setInterval(refreshQuotes, 15000);
   setInterval(loadIndices, 15000);
   setInterval(() => { if (homeSectorView === "treemap") loadHomeTreemap(); }, 60000);
   setInterval(loadMarketBottom, 300000);
+  setInterval(loadHomeToday, 300000);
   setInterval(loadNews, 300000);
   setInterval(monitorHealth, 20000);
 })();

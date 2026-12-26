@@ -4,7 +4,8 @@
 
 核心訊號是「帶量反攻日」：大跌後，從 60 天低點算起第 4～15 個交易日之間，有一天大漲 1.5% 以上，
 而且成交量比前一天大。這個條件每次都拿全部歷史重算一遍，過去出現後 20／60 天的結果、
-之後又破底的比例都會列出來；2003～2011 和 2012 以後分開算，因為兩段的結果差很多。
+之後又破底的比例都會列出來。跟「同樣在大跌中隨便挑一天」比，它沒有明顯比較準（60 天上漲比例幾乎一樣），
+大約四成之後又破底；等到站回月線和季線才進場，價格貴一點，但只有一成多又破底，所以畫面上把那一步當成確認。
 
 另一個獨立的訊號是「0050 低點爆量」：大跌中、大盤正在創 60 天新低，而 0050 成交值衝到平常（前 60 個
 交易日平均）的 2.5 倍以上，代表恐慌賣壓集中出來。它不是步驟之一，因為大約一半的底部沒有爆量；
@@ -18,6 +19,7 @@
 import sqlite3
 import time
 
+import market_levels
 import signals as sg
 from app_core import BASE_DIR, fetch_json
 
@@ -100,6 +102,7 @@ def features(s, money=None):
          "drop": [min(dd_low[max(0, i - 19):i + 1]) for i in range(n)]}
     f["rally"] = [
         i > 120 and f["drop"][i] <= DROP and RALLY_DAYS[0] <= i - low_at[i] <= RALLY_DAYS[1]
+        and low_at[low_at[i]] == low_at[i]  # 60 天的窗往前滾、舊低點掉出去時，會冒出不是真正新低的「低點」
         and c[i] / c[i - 1] - 1 > RALLY_PCT and v[i] > v[i - 1] > 0 for i in range(n)]
     f["ratio"] = surge_ratios(s, money or {})
     # 大跌中、當天或前一天剛創 60 天新低
@@ -208,18 +211,39 @@ def surge_now(s, f, money, start):
     return out
 
 
+def _outcome(s, i, low):
+    """第 i 天收盤之後怎麼走。broke＝之後 60 天內有沒有跌破 low（還沒滿 60 天、也還沒破就是 None）。"""
+    c, l, n = s["c"], s["l"], len(s["c"])
+    after = l[i + 1:i + 61]
+    broke = bool(after) and min(after) < low
+    fwd = lambda k: round((c[i + k] / c[i] - 1) * 100, 1) if i + k < n else None
+    return {"i": i, "t": s["t"][i], "close": round(c[i]), "d20": fwd(20), "d60": fwd(60), "cost": (c[i] / low - 1) * 100,
+            "broke": True if broke else (None if len(after) < 60 else False)}
+
+
 def past_signals(s, f):
-    """每個低點只算第一次反攻日。held＝之後 60 天內有沒有跌破訊號當時的低點。"""
-    c, l, n, used, out = s["c"], s["l"], len(s["c"]), set(), []
-    for i in range(n):
-        if not f["rally"][i] or f["low_at"][i] in used:
-            continue
-        used.add(f["low_at"][i])
-        after = l[i + 1:i + 61]
-        broke = bool(after) and min(after) < l[f["low_at"][i]]
-        fwd = lambda k: round((c[i + k] / c[i] - 1) * 100, 1) if i + k < n else None
-        out.append({"i": i, "t": s["t"][i], "close": round(c[i]), "d20": fwd(20), "d60": fwd(60),
-                    "broke": True if broke else (None if len(after) < 60 else False)})
+    """每個低點只算第一次反攻日。"""
+    used, out = set(), []
+    for i in range(len(s["c"])):
+        if f["rally"][i] and f["low_at"][i] not in used:
+            used.add(f["low_at"][i])
+            out.append(_outcome(s, i, s["l"][f["low_at"][i]]))
+    return out
+
+
+def past_confirms(s, f):
+    """每個低點只算一次：反攻之後，第一天收盤同時站回月線和季線（最晚看到低點後 120 天，中間再破底就重來）。"""
+    c, low, rallied, out = s["c"], None, False, []
+    for i in range(121, len(c)):
+        if f["low_at"][i] == i and s["l"][i] / f["high"][i] - 1 <= DROP:
+            low, rallied = i, False
+        elif low is not None and i - low > 120:
+            low = None
+        elif low is not None:
+            rallied = rallied or f["rally"][i]
+            if rallied and c[i] > f["ma20"][i] and c[i] > f["ma60"][i]:
+                out.append(_outcome(s, i, s["l"][low]))
+                low = None
     return out
 
 
@@ -229,18 +253,29 @@ def _stat(vals):
             "win": round(100 * sum(v > 0 for v in vals) / len(vals))} if vals else {"n": 0}
 
 
-def track_record(s, sigs):
-    c, out = s["c"], []
+def track_record(s, f, sigs, confirms):
+    """訊號出現後的結果，跟「同樣在大跌中隨便一天」和「任何一天」比。只跟任何一天比會高估，因為大跌之後本來就容易反彈。"""
+    c, n = s["c"], len(s["c"])
     year = [time.gmtime(t).tm_year for t in s["t"]]
+    fwd = lambda i, k: (c[i + k] / c[i] - 1) * 100 if i + k < n else None
+
+    def signal(name, xs):
+        judged = [x for x in xs if x["broke"] is not None]
+        return {"name": name, "n": len(xs), "broke": round(100 * sum(x["broke"] for x in judged) / len(judged)) if judged else None,
+                "cost": round(sum(x["cost"] for x in xs) / len(xs), 1) if xs else None, **{f"d{k}": _stat([x[f"d{k}"] for x in xs]) for k in (20, 60)}}
+
+    def days(name, idx):
+        return {"name": name, "n": None, "broke": None, "cost": None, **{f"d{k}": _stat([fwd(i, k) for i in idx]) for k in (20, 60)}}
+
+    span = [i for i in range(121, n) if year[i] >= ERAS[0][1]]
+    down = [i for i in span if s["l"][f["low_at"][i]] / f["high"][i] - 1 <= DROP]
+    rows = [signal("帶量反攻（早）", sigs), signal("再站回月線和季線（晚）", confirms), days("大跌中隨便一天", down), days("任何一天", span)]
+    eras = []
     for label, a, b in ERAS:
-        mine = [x for x in sigs if a <= year[x["i"]] < b]
-        row = {"era": label, "n": len(mine), "broke": sum(x["broke"] is True for x in mine),
-               "judged": sum(x["broke"] is not None for x in mine)}
-        for k in (20, 60):
-            row[f"d{k}"] = _stat([x[f"d{k}"] for x in mine])
-            row[f"base{k}"] = _stat([(c[i + k] / c[i] - 1) * 100 for i in range(len(c) - k) if a <= year[i] < b])
-        out.append(row)
-    return out
+        inside = lambda i: a <= year[i] < b
+        mine = [x for x in sigs if inside(x["i"])]
+        eras.append({**signal(label, mine), "base60": _stat([fwd(i, 60) for i in down if inside(i)])})
+    return {"rows": rows, "eras": eras}
 
 
 def extra_evidence(high_day):
@@ -283,6 +318,20 @@ def extra_evidence(high_day):
     return out
 
 
+def index_levels(s):
+    """大盤的壓力支撐，每個價位附上「過去離這麼遠時，20 個交易日內碰得到的比例」；另外給最近 120 天的日K 畫圖用。"""
+    dates = [time.strftime("%Y-%m-%d", time.gmtime(t)) for t in s["t"]]
+    out = market_levels.levels(s["o"], s["h"], s["l"], s["c"], s["v"], dates)
+    since = next((i for i, d in enumerate(dates) if d >= f"{ERAS[0][1]}"), 0)
+    for side, up in (("resistance", True), ("support", False)):
+        for z in out[side]:
+            z["touch"] = market_levels.touch_chance(s["h"], s["l"], s["c"], abs((z["low"] if up else z["high"]) - out["price"]) / out["atr"], up, since)
+        out[f"hold_{side}"] = market_levels.HOLD[side]
+    out["low60"] = round(min(s["l"][-LOW_WINDOW:]))
+    out["bars"] = [[s["t"][i], *(round(s[k][i], 1) for k in "ohlc")] for i in range(max(0, len(dates) - 120), len(dates))]
+    return out
+
+
 def analyze(s, evidence=True, money=None):
     f = features(s, money)
     c, i = s["c"], len(s["c"]) - 1
@@ -311,22 +360,27 @@ def analyze(s, evidence=True, money=None):
         {"name": "站回月線", "ok": had_drop and up20, "detail": need(f["ma20"][i])},
         {"name": "站回季線", "ok": had_drop and up60, "detail": need(f["ma60"][i])},
     ]
+    sigs, confirms = past_signals(s, f), past_confirms(s, f)
+    record = track_record(s, f, sigs, confirms)
+    early, late = record["rows"][:2]
     if not had_drop:
         stage, title, text = "none", ("多頭格局，不用找底" if up60 else "回檔中，還不到大跌"), (
             f"大盤離高點 {abs(drop_now) * 100:.1f}%，近 60 天沒有跌超過 10%，底部訊號這時候不適用。")
     elif up60 and up20:
-        stage, title, text = "trend", "已站回季線，趨勢轉多", "反彈已經走出來，順勢突破的個股訊號可以開始用。"
+        stage, title, text = "trend", "已站回季線，趨勢轉多", (
+            f"反彈已經走出來，過去走到這一步之後只有 {late['broke']}% 又跌破低點。順勢突破的個股訊號可以開始用。")
     elif rallies:
         stage, title, text = "signal", "底部訊號成立", (
-            "跌深之後出現帶量反攻，而且低點沒有再破。可以分批試單；跌破低點就代表這次訊號失敗，要停損。")
+            f"跌深之後出現帶量反攻，而且低點沒有再破。但過去大約 {early['broke']}% 後來又破底，最多先小量試單；"
+            f"等站回月線和季線再加碼比較穩（那時只有 {late['broke']}% 又破底）。跌破低點 {low:,.0f} 就代表這次失敗，要停損。")
     elif since_low >= 3:
         stage, title, text = "watch", "止跌觀察中，還沒有底部訊號", (
-            "已經幾天沒有破底，但還沒看到大漲又量增的一天，買盤還不夠積極。先觀察，不急著抄底。")
+            "已經幾天沒有破底，但還沒看到大漲又量增的一天，買盤還不夠積極。先觀察，不急著抄底。"
+            + (f"{day(near[-1])} 只差量沒有跟上；過去不看量的結果差不多，不用把它當成很大的差別。" if near else ""))
     else:
         stage, title, text = "falling", "還在破底，沒有底部訊號", "低點還在往下移，這時候抄底等於接刀子，先等不再破底。"
-    sigs = past_signals(s, f)
     hi_i = max(range(max(0, i - 119), i + 1), key=lambda j: s["h"][j])
-    surge, record = surge_now(s, f, money or {}, hi_i), surge_record(s, f, sigs)
+    surge, surges = surge_now(s, f, money or {}, hi_i), surge_record(s, f, sigs)
     if surge and stage == "none":
         surge["short"] = f"大盤沒有大跌，現在用不到（目前是平常的 {surge['today']} 倍）"
         surge["text"] = surge["short"] + "。"
@@ -345,8 +399,8 @@ def analyze(s, evidence=True, money=None):
         "drop_now": round(drop_now * 100, 1), "drop_max": round(drop_max * 100, 1), "steps": steps,
         "rsi": round(f["rsi"][i]), "rsi_min": round(rsi_min), "bias": round(bias[-1] * 100, 1), "bias_min": round(min(bias) * 100, 1),
         "chart": [[s["t"][j], round(c[j]), round(f["ma20"][j]), round(f["ma60"][j])] for j in range(max(60, i - 119), i + 1)],
-        "past": [{k: v for k, v in x.items() if k != "i"} for x in sigs[-12:]][::-1],
-        "record": track_record(s, sigs), "surge": surge, "surge_record": record, "evidence": [],
+        "past": [{k: v for k, v in x.items() if k not in ("i", "cost")} for x in sigs[-12:]][::-1],
+        "record": record, "surge": surge, "surge_record": surges, "levels": index_levels(s), "evidence": [],
     }
     if evidence:
         out["evidence"] = extra_evidence(time.strftime("%Y-%m-%d", time.gmtime(s["t"][hi_i])))

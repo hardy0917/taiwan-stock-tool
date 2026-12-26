@@ -2,7 +2,7 @@
 
 - /radar/、/radar/*.html、/radar/stocks/*：radar/report/ 裡產生好的頁面
 - /radar/static/*：主題（跟主站的深／淺色同步）
-- /radar/api/status、update、stock、pair：頁面用相對路徑 api/... 呼叫
+- /radar/api/status、update、stock：頁面用相對路徑 api/... 呼叫
 - /radar/api/quant：走勢圖「量化評估」用，資料在 radar/data/quant.json
 
 這支檔案開頭不 import 第三方套件：沒裝 pandas/numpy/requests 時主站照常能用，
@@ -93,14 +93,13 @@ def _signature():
 
 def run_update(force=False):
     """抓新資料 → 有變才重算所有頁面。"""
-    from . import analyze, bottom, fetch_data, pairs, quant, sectors, stock, strategy
+    from . import analyze, bottom, fetch_data, quant, sectors, stock, strategy
     from .common import DATA_DIR, REPORT_DIR
     state_path = DATA_DIR / "build_state.json"
     steps = [("抓最新行情與分點資料", lambda: fetch_data.update(UPDATE_DAYS)),
              ("分析隔日沖分點、當沖觀察名單", analyze.main),
              ("抄底雷達", bottom.main),
-             ("同族群配對", pairs.main),
-             ("族群強度排行", sectors.main),
+             ("族群強度", sectors.main),
              ("個股量化評估", quant.main),
              ("策略選股", strategy.main),
              ("今天觀察名單的個股頁", lambda: stock.run(auto=True))]
@@ -139,7 +138,7 @@ def start_update(force=False):
     return True
 
 
-# ---------------------------------------------------------------- 個股頁、任選兩檔
+# ---------------------------------------------------------------- 個股頁
 
 def _not_found(q):
     return 404, dict(ok=False, error=f"找不到「{q}」：請輸入上市櫃普通股的代號或名稱")
@@ -165,27 +164,6 @@ def make_stock(q):
             log(f"產生個股分析 {code} {name}")
             S.write_page(S.analyze_stock(con, code, 60, S.load_class(), S.market_stats(con, last)))
             return 200, ok
-        finally:
-            con.close()
-
-
-def make_pair(qa, qb, window):
-    """任選兩檔的股價比值（第一次查的股票要抓分點資料，算主力 5 日集中度）。"""
-    from . import ratio, stock as S
-    from .common import db
-    with _gen_lock:
-        con = db()
-        try:
-            ra, rb = S.resolve(con, qa), S.resolve(con, qb)
-            for q, r in ((qa, ra), (qb, rb)):
-                if not r:
-                    return _not_found(q)
-            if ra[0] == rb[0]:
-                return 400, dict(ok=False, error="請選兩檔不同的股票")
-            data = ratio.pair_ratio(con, ra[0], rb[0], window)
-            ind = dict(con.execute("SELECT code, industry FROM industry WHERE code IN (?, ?)", (ra[0], rb[0])).fetchall())
-            data.update(ok=True, name_a=ra[1], name_b=rb[1], ind_a=ind.get(ra[0], ""), ind_b=ind.get(rb[0], ""))
-            return 200, S.clean(data)
         finally:
             con.close()
 
@@ -221,6 +199,11 @@ def stock_news(code):
 def _api(name, qs, query):
     if name == "status":
         return 200, status()
+    if name == "today":
+        try:
+            return 200, json.loads((STATIC.parent / "report" / "today.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 404, dict(error="還沒有名單")
     missing = missing_packages()
     if missing:
         return 503, dict(ok=False, error="籌碼雷達缺少套件：" + "、".join(missing) + "（python -m pip install -r radar/requirements.txt）")
@@ -234,23 +217,16 @@ def _api(name, qs, query):
             return 500, dict(ok=False, error=f"計算失敗：{e}")
     if name == "news":
         return stock_news((qs.get("code") or [""])[0].strip())
-    if name not in ("stock", "pair"):
+    if name != "stock":
         return 404, dict(ok=False, error="not found")
     if _STATUS["state"] == "updating":
         return 409, dict(ok=False, error="籌碼雷達資料更新中，請等更新完成再查")
     if not status()["ready"]:
         return 409, dict(ok=False, error="籌碼雷達還沒有資料，請先到選單「籌碼 → 隔日沖分點」準備資料")
 
-    def arg(k, d=""):
-        return (qs.get(k) or [d])[0].strip()
-
+    q = (qs.get("q") or [""])[0].strip()
     try:
-        if name == "stock":
-            return make_stock(arg("q")) if arg("q") else (400, dict(ok=False, error="請輸入代號"))
-        if not (arg("a") and arg("b")):
-            return 400, dict(ok=False, error="請輸入兩檔股票")
-        w = arg("w", "60")
-        return make_pair(arg("a"), arg("b"), min(max(int(w) if w.isdigit() else 60, 20), 250))
+        return make_stock(q) if q else (400, dict(ok=False, error="請輸入代號"))
     except (Exception, SystemExit) as e:  # 讓網頁看得到錯誤
         return 500, dict(ok=False, error=f"計算失敗：{e}")
 

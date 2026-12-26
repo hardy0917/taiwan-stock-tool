@@ -1,8 +1,9 @@
   // ---------- 籌碼雷達（radar/ 子套件，頁面在 /radar/ 底下，用 iframe 放進彈窗） ----------
   // 用 iframe 是因為那幾頁有自己的樣式和 ECharts 圖表，直接塞進來會跟主站的 table/button 樣式互相干擾。
   const RADAR_TITLES = {
-    "index.html": "隔日沖分點雷達", "bottom.html": "抄底雷達",
-    "pairs.html": "多空配對（舊版，已停用）", "sectors.html": "族群強度排行", "strategy.html": "策略選股",
+    "index.html": "隔日沖分點", "bottom.html": "抄底雷達", "sectors.html": "族群強度",
+    "strategy.html?view=compare": "哪種方法比較準", "strategy.html?view=today": "明日進場清單", "strategy.html?view=disposal": "處置股做多", "strategy.html?view=hot": "處置前強勢股",
+    "strategy.html?view=revenue": "營收強勢股", "strategy.html?view=pair": "一多一空",
   };
 
   function radarFrame(url, title) {
@@ -20,9 +21,31 @@
     btn.addEventListener("click", () => openModal(title, radarFrame(btn.dataset.radar, title)));
   }
 
+  // 首頁第一格：回測勝率六成以上的方法，下個交易日有哪些可以買
+  async function loadHomeToday() {
+    const el = $("#homeToday"), before = el.offsetHeight;
+    try {
+      const r = await fetch("/radar/api/today"), d = await r.json();
+      const bits = !r.ok ? [make("span", "muted", "還沒有資料，按這裡準備")]
+        : [make("span", d.buy.length ? "scan-count" : "muted", d.buy.length ? `下個交易日可以買 ${d.buy.length} 檔` : `${scanDay(d.date)} 收盤沒有新的`),
+          ...d.buy.slice(0, 4).map((n) => make("span", "scan-name", n)), make("span", "muted", `還沒賣的 ${d.hold} 筆`)];
+      el.replaceChildren(make("b", null, "明日進場清單"), ...bits, make("span", "go", "看清單 →"));
+    } catch (err) {
+      console.error("loadHomeToday failed", err);
+    }
+    if (el.offsetHeight !== before) fitHomeHeight();
+  }
+  $("#homeToday").addEventListener("click", () => $('[data-radar="strategy.html?view=today"]').click());
+
   // 策略選股名單點股票：頁面在 iframe 裡，請主站開走勢圖
   window.addEventListener("message", (e) => {
-    if (e.origin !== location.origin || !e.data || e.data.type !== "open-stock") return;
+    if (e.origin !== location.origin || !e.data) return;
+    if (e.data.type === "open-view") { // 比較頁點方法名稱：開那個方法自己的畫面
+      const url = `strategy.html?view=${e.data.view}`, title = RADAR_TITLES[url];
+      if (title) openModal(title, radarFrame(url, title));
+      return;
+    }
+    if (e.data.type !== "open-stock") return;
     const { code, name } = e.data;
     if (/^\d{4}$/.test(code)) selectStock(code, String(name || code));
   });

@@ -203,7 +203,7 @@
   $("#chipsBtn").addEventListener("click", () => {
     if (state.selectedIsIndex || !state.selectedCode) {
       const container = document.createElement("div");
-      container.innerHTML = `<p class="empty">請先從觀察清單、選股結果或市場總覽點選一檔個股（不支援大盤指數）</p>`;
+      container.innerHTML = `<p class="empty">請先從觀察清單、選股結果或漲跌排行點選一檔個股（不支援大盤指數）</p>`;
       openModal("籌碼分析", container);
       return;
     }

@@ -14,3 +14,28 @@
     });
   }
 })();
+
+// 「檢查更新」：頁面放一個 <span id="upd"></span> 就會出現，更新完自動重新整理
+addEventListener("DOMContentLoaded", () => {
+  const el = document.getElementById("upd");
+  if (!el) return;
+  const text = (t, warn) => { const s = document.createElement("span"); s.textContent = t; if (warn) s.className = "warn"; return s; };
+  let updating = false;
+  const tick = () => fetch("/radar/api/status").then((r) => r.json()).then((s) => {
+    if (s.state === "updating") {
+      updating = true;
+      el.replaceChildren(text(`更新中（${s.step}/${s.total}）${s.message}…完成後會自動重新整理`, true));
+      setTimeout(tick, 2000);
+      return;
+    }
+    if (updating && s.state === "idle" && s.message !== "已是最新資料") { location.reload(); return; }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "upd-btn";
+    btn.textContent = "檢查更新";
+    btn.onclick = () => fetch("/radar/api/update").then(() => { updating = true; setTimeout(tick, 500); });
+    el.replaceChildren(...(s.state === "error" ? [text(`更新失敗：${s.error} `, true)] : updating ? [text("已是最新資料 ")] : []), btn);
+  }).catch(() => {});
+  tick();
+});
+if (window.parent !== window) document.documentElement.classList.add("framed");

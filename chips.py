@@ -372,8 +372,7 @@ def _fetch_margin_detail_tpex(code):
 
 def fetch_margin_detail(code):
     """單一股票的融資融券完整資料（買進/賣出/今日餘額/限額，融資融券都有）。
-    跟 disposition.py 的 fetch_margin_data 不同——那支只留放空篩選要用的融券欄位，
-    這裡是給籌碼分析看的完整版本。先查上市，查不到再查上櫃（信昌電這類股票）。"""
+    先查上市，查不到再查上櫃（信昌電這類股票）。"""
     return _fetch_margin_detail_twse(code) or _fetch_margin_detail_tpex(code)
 
 

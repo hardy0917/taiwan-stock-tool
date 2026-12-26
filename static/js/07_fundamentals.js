@@ -179,7 +179,7 @@
   $("#fundamentalsBtn").addEventListener("click", async () => {
     const container = document.createElement("div");
     if (state.selectedIsIndex || !state.selectedCode) {
-      container.innerHTML = `<p class="empty">請先從觀察清單、選股結果或市場總覽點選一檔個股（不支援大盤指數）</p>`;
+      container.innerHTML = `<p class="empty">請先從觀察清單、選股結果或漲跌排行點選一檔個股（不支援大盤指數）</p>`;
       openModal("基本面分析", container);
       return;
     }
