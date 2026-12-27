@@ -303,7 +303,7 @@ def _run_screener_impl(boll_level_threshold, trend_days, long_term, min_trade_va
         for r in results:
             r["long_term_bull_pct"] = None
 
-    results.sort(key=lambda r: (-r["fit_score"], r["boll_level"]))
+    results.sort(key=lambda r: (-r["fit_score"], r["boll_level"], r["code"]))
 
     payload = {
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -404,7 +404,7 @@ def _run_institutional_screener_impl(min_streak_days, max_pe, min_trade_value):
             if r:
                 results.append(r)
 
-    results.sort(key=lambda r: max(r["inst_streak_days"], r["trust_streak_days"]), reverse=True)
+    results.sort(key=lambda r: (-max(r["inst_streak_days"], r["trust_streak_days"]), r["code"]))
     return {
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "min_streak_days": min_streak_days,

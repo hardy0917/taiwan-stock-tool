@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import requests
 
 from app_core import outbound_slot
@@ -121,6 +122,21 @@ def num(x):
     if re.fullmatch(r"[+-]?\d+(\.\d+)?", x):
         return float(x)
     return None
+
+
+def clean(o, digits=6):
+    """把 NaN／inf／numpy 型別轉成 JSON 可用的值；digits=None 不四捨五入。"""
+    if isinstance(o, dict):
+        return {k: clean(v, digits) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [clean(v, digits) for v in o]
+    if isinstance(o, (np.bool_, bool)):
+        return bool(o)
+    if isinstance(o, np.integer):
+        return int(o)
+    if isinstance(o, (float, np.floating)):
+        return None if not math.isfinite(o) else float(o) if digits is None else round(float(o), digits)
+    return o
 
 
 def tick(p):

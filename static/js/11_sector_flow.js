@@ -44,26 +44,22 @@
     const allChanges = rows.flatMap((r) => r.changes).filter((v) => v !== null && v !== undefined);
     const maxAbs = Math.max(...allChanges.map(Math.abs), 1);
 
-    const table = document.createElement("table");
-    table.className = "heatmap-table";
-    const thead = document.createElement("thead");
-    const headRow = document.createElement("tr");
+    const table = make("table", "heatmap-table");
+    const thead = make("thead");
+    const headRow = make("tr");
     headRow.innerHTML = `<th class="heatmap-industry">產業別</th>` +
       dates.map((d) => `<th>${escapeHtml(d.split("/").slice(1).join("/"))}</th>`).join("");
     thead.appendChild(headRow);
     table.appendChild(thead);
 
-    const tbody = document.createElement("tbody");
+    const tbody = make("tbody");
     for (const r of rows) {
-      const tr = document.createElement("tr");
-      const nameTd = document.createElement("td");
-      nameTd.className = "heatmap-industry";
-      nameTd.textContent = r.industry;
+      const tr = make("tr");
+      const nameTd = make("td", "heatmap-industry", r.industry);
       nameTd.addEventListener("click", () => openSectorStocksModal(r.industry));
       tr.appendChild(nameTd);
       r.changes.forEach((pct) => {
-        const td = document.createElement("td");
-        td.className = "heatmap-cell" + (pct === null || pct === undefined ? " empty-cell" : "");
+        const td = make("td", "heatmap-cell" + (pct === null || pct === undefined ? " empty-cell" : ""));
         td.setAttribute("style", heatCellStyle(pct, maxAbs));
         td.textContent = pct === null || pct === undefined ? "-" : `${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
         tr.appendChild(td);
@@ -156,8 +152,7 @@
     wrapEl.innerHTML = "";
     for (const { item, x, y, w, h } of placed) {
       const r = item.row;
-      const cell = document.createElement("div");
-      cell.className = "treemap-cell";
+      const cell = make("div", "treemap-cell");
       cell.style.left = `${(x / W) * 100}%`;
       cell.style.top = `${(y / H) * 100}%`;
       cell.style.width = `${(w / W) * 100}%`;
@@ -169,14 +164,12 @@
       const areaPx = (w / W) * wrapEl.clientWidth * (h / H) * wrapEl.clientHeight;
       if (w > 28 && h > 22) {
         const nameSize = Math.max(10, Math.min(16, Math.sqrt(Math.max(areaPx, 0)) / 8));
-        const name = document.createElement("div");
-        name.className = "tc-name";
+        const name = make("div", "tc-name");
         name.style.fontSize = `${nameSize}px`;
         name.textContent = r.industry;
         cell.appendChild(name);
         if (h > 34) {
-          const pctEl = document.createElement("div");
-          pctEl.className = "tc-pct";
+          const pctEl = make("div", "tc-pct");
           pctEl.style.fontSize = `${Math.max(9, nameSize - 3)}px`;
           pctEl.textContent = `${r.value_weighted_change_pct > 0 ? "+" : ""}${fmtNum(r.value_weighted_change_pct)}%`;
           cell.appendChild(pctEl);

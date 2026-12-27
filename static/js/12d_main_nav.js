@@ -19,11 +19,10 @@
     }
     for (const code of state.watchlist.slice(0, 10)) {
       const q = state.quotes[code];
-      const btn = document.createElement("button");
+      const btn = make("button");
       btn.type = "button";
-      const name = document.createElement("span");
-      name.textContent = q ? `${q.name} ${code}` : code;
-      const pct = document.createElement("span");
+      const name = make("span", null, q ? `${q.name} ${code}` : code);
+      const pct = make("span");
       if (q && q.changePct != null) {
         pct.className = directionClass(q.change);
         pct.textContent = `${fmtNum(q.price)} ${directionArrow(q.change)}${fmtNum(Math.abs(q.changePct))}%`;

@@ -46,7 +46,7 @@
   const modalStack = []; // 疊在下面、還沒關閉的上幾層 {title, contentEl}
   // 疊在下面的內容先藏在這裡，不要整個移出頁面：走勢圖還在載入時就點開別的視窗，
   // 載完要畫圖卻用 $("#chart") 找不到容器，退回來會是一張空白的圖
-  const modalParking = document.createElement("div");
+  const modalParking = make("div");
   modalParking.hidden = true;
   document.body.appendChild(modalParking);
 
@@ -151,25 +151,13 @@
       }
       body.innerHTML = "";
       for (const r of rows) {
-        const tr = document.createElement("tr");
-        const textCell = (text, alignLeft) => {
-          const td = document.createElement("td");
-          if (alignLeft) td.style.textAlign = "left";
-          td.textContent = text;
-          return td;
-        };
-        tr.appendChild(textCell(r.code, true));
-        tr.appendChild(textCell(r.name, true));
-        tr.appendChild(textCell(fmtNum(r.close)));
-        tr.appendChild(textCell(fmtNum(r.boll_upper)));
-        tr.appendChild(textCell(fmtNum(r.boll_middle)));
-        tr.appendChild(textCell(fmtNum(r.boll_lower)));
-        const levelTd = document.createElement("td");
+        const tr = make("tr");
+        tr.append(textCell(r.code, true), textCell(r.name, true), textCell(fmtNum(r.close)), textCell(fmtNum(r.boll_upper)),
+          textCell(fmtNum(r.boll_middle)), textCell(fmtNum(r.boll_lower)));
+        const levelTd = make("td");
         levelTd.style.fontWeight = "700";
         levelTd.textContent = r.boll_level;
-        tr.appendChild(levelTd);
-        tr.appendChild(textCell(r.disposition_reason, true));
-        tr.appendChild(textCell(r.disposition_period, true));
+        tr.append(levelTd, textCell(r.disposition_reason, true), textCell(r.disposition_period, true));
         tr.addEventListener("click", () => {
           state.showBollinger = true;
           $("#bollingerToggle").checked = true;
@@ -202,7 +190,7 @@
   let sectorStocksRows = [];
 
   function sectorSignalCell() {
-    const td = document.createElement("td");
+    const td = make("td");
     td.dataset.signalCell = "1";
     td.textContent = "-";
     return td;
@@ -225,21 +213,17 @@
       sectorStocksStatus.style.display = "none";
       sectorStocksRows = rows;
       for (const r of rows) {
-        const tr = document.createElement("tr");
+        const tr = make("tr");
         tr.dataset.code = r.code;
-        const codeTd = document.createElement("td");
+        const codeTd = make("td");
         codeTd.style.textAlign = "left";
         codeTd.textContent = r.code;
-        const nameTd = document.createElement("td");
+        const nameTd = make("td");
         nameTd.style.textAlign = "left";
         nameTd.textContent = r.name;
-        const closeTd = document.createElement("td");
-        closeTd.textContent = fmtNum(r.close);
-        const pctTd = document.createElement("td");
-        pctTd.className = directionClass(r.change_pct);
-        pctTd.textContent = `${directionArrow(r.change_pct)} ${fmtNum(Math.abs(r.change_pct))}%`;
-        const valueTd = document.createElement("td");
-        valueTd.textContent = fmtNum(r.value_billion, 2);
+        const closeTd = make("td", null, fmtNum(r.close));
+        const pctTd = make("td", directionClass(r.change_pct), `${directionArrow(r.change_pct)} ${fmtNum(Math.abs(r.change_pct))}%`);
+        const valueTd = make("td", null, fmtNum(r.value_billion, 2));
         tr.append(codeTd, nameTd, closeTd, pctTd, valueTd, sectorSignalCell());
         tr.addEventListener("click", () => selectStock(r.code, r.name));
         sectorStocksBody.appendChild(tr);

@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from .chips import FIN_RATIO, assess, branch_turnover, margin_frame, margin_market_stats
-from .common import DATA_DIR, REPORT_DIR, ROOT, db
+from .common import clean, DATA_DIR, REPORT_DIR, ROOT, db
 from .fetch_data import _run_jobs, fetch_zco_one, log, trading_days
 
 STOCK_DIR = REPORT_DIR / "stocks"
@@ -361,7 +361,7 @@ def analyze_stock(con, code, n_flow_days, cmap, stats):
                    main=ser(main_daily, 0) if main_daily is not None else None,
                    fin_bal=ser(mf.fin_bal.reindex(cd), 0) if mf is not None else None,
                    maint=ser(mf.maint.reindex(cd), 3) if mf is not None else None),
-        buyers=buyers, sellers=sellers, daily=daily, bottom=load_bottom(code), chip=chip,
+        buyers=buyers, sellers=sellers, daily=daily, chip=chip,
         stats=stats, signal_desc={k: dict(tone=v[0], desc=v[1]) for k, v in SIGNALS.items()},
         params=dict(flow_days=n_flow_days, flow_from=flow_days[0], flow_to=flow_days[-1], class_date=None))
 
@@ -397,30 +397,6 @@ def chip_assessment(con, code, market, z, flow_days, df, L, close, days_all):
     except Exception as e:  # 籌碼評估失敗不影響其他部分
         log(f"{code} 籌碼評估失敗：{e}")
         return dict(error=str(e)), None
-
-
-def load_bottom(code):
-    """抄底模型（bottom.py）對這檔的 5 天後收高機率。"""
-    p = DATA_DIR / "bottom_pred.json"
-    if not p.exists():
-        return None
-    b = json.loads(p.read_text(encoding="utf-8"))
-    x = b["preds"].get(code)
-    return dict(x, base=b["base"], date=b["date"]) if x else None
-
-
-def clean(o):
-    if isinstance(o, dict):
-        return {k: clean(v) for k, v in o.items()}
-    if isinstance(o, (list, tuple)):
-        return [clean(v) for v in o]
-    if isinstance(o, (np.bool_, bool)):
-        return bool(o)
-    if isinstance(o, np.integer):
-        return int(o)
-    if isinstance(o, (float, np.floating)):
-        return None if (math.isnan(o) or math.isinf(o)) else round(float(o), 6)
-    return o
 
 
 def _page_version():

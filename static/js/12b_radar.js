@@ -1,15 +1,14 @@
   // ---------- 籌碼雷達（radar/ 子套件，頁面在 /radar/ 底下，用 iframe 放進彈窗） ----------
   // 用 iframe 是因為那幾頁有自己的樣式和 ECharts 圖表，直接塞進來會跟主站的 table/button 樣式互相干擾。
   const RADAR_TITLES = {
-    "index.html": "隔日沖分點", "bottom.html": "抄底雷達", "sectors.html": "族群強度",
+    "index.html": "隔日沖分點", "sectors.html": "族群強度",
     "strategy.html?view=compare": "哪種方法比較準", "strategy.html?view=today": "明日進場清單", "strategy.html?view=disposal": "處置股做多", "strategy.html?view=hot": "處置前強勢股",
     "strategy.html?view=revenue": "營收強勢股", "strategy.html?view=pair": "一多一空",
   };
 
   function radarFrame(url, title) {
-    const wrap = document.createElement("div");
-    wrap.className = "radar-frame";
-    const frame = document.createElement("iframe");
+    const wrap = make("div", "radar-frame");
+    const frame = make("iframe");
     frame.src = `/radar/${url}`;
     frame.title = title;
     wrap.appendChild(frame);
@@ -50,39 +49,15 @@
     if (/^\d{4}$/.test(code)) selectStock(code, String(name || code));
   });
 
-  async function openBranchChips(code, name) {
-    const title = `分點籌碼：${name}`;
-    const container = document.createElement("div");
-    container.innerHTML = `<p class="empty"><span class="spinner"></span>整理券商分點資料中…（第一次查這檔要抓 60 天分點，大約 20-40 秒）</p>`;
-    openModal(title, container);
-    const fail = (msg) => {
-      if (modalBody.firstElementChild !== container) return;
-      const p = document.createElement("p");
-      p.className = "empty";
-      p.textContent = msg;
-      container.replaceChildren(p);
-    };
-    try {
-      const res = await fetch(`/radar/api/stock?q=${encodeURIComponent(code)}`);
-      const data = await res.json();
-      if (modalBody.firstElementChild !== container) return; // 等待時已經關掉或開了別的
-      if (!data.ok) { fail(data.error || "載入失敗，請稍後再試"); return; }
-      container.className = "radar-frame";
-      container.replaceChildren(...radarFrame(data.url, title).children);
-    } catch (err) {
-      console.error(err);
-      fail("載入失敗，請稍後再試");
-    }
-  }
-
-  $("#branchChipsBtn").addEventListener("click", () => {
-    if (state.selectedIsIndex || !state.selectedCode) {
-      const container = document.createElement("div");
-      container.innerHTML = `<p class="empty">請先點選一檔個股（不支援大盤指數）</p>`;
-      openModal("分點籌碼", container);
-      return;
-    }
-    openBranchChips(state.selectedCode, state.selectedName || state.selectedCode);
+  onStockButton("#branchChipsBtn", "分點籌碼", (code, name) => {
+    const title = `分點籌碼：${name}`, box = make("div");
+    openModal(title, box);
+    loadInto(box, `/radar/api/stock?q=${encodeURIComponent(code)}`, "整理券商分點資料中…（第一次查這檔要抓 60 天分點，大約 20-40 秒）",
+      (d) => {
+        if (!d.ok) return d.error || "載入失敗，請稍後再試";
+        box.className = "radar-frame";
+        return radarFrame(d.url, title).firstChild;
+      });
   });
 
   // 伺服器用 TST_RADAR=0 關掉這一區時，把按鈕藏起來

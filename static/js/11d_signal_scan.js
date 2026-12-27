@@ -167,9 +167,8 @@
     } else box.appendChild(make("p", "sig-note", "今天沒有股票符合。沒有訊號就是不用動作，不必硬找。"));
 
     if (d.recent.length) {
-      box.appendChild(make("h4", null, `最近 5 天進場、還沒出場（${d.recent.length} 檔）`));
-      box.appendChild(scanTable(d.recent, false));
-      box.appendChild(make("p", "sig-note", "這些已經過了規則的進場點。現在才買，停損位置一樣，但價格不同、風險也不同。"));
+      box.append(make("h4", null, `最近 5 天進場、還沒出場（${d.recent.length} 檔）`), scanTable(d.recent, false),
+        make("p", "sig-note", "這些已經過了規則的進場點。現在才買，停損位置一樣，但價格不同、風險也不同。"));
     }
 
     box.appendChild(make("p", "sig-note muted",

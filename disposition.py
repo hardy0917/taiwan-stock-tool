@@ -4,7 +4,7 @@
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from app_core import fetch_json, safe_float
+from app_core import fetch_json
 from indicators import compute_bollinger_now
 from market_data import fetch_stock_daily_rows
 

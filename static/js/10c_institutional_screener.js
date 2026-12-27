@@ -10,41 +10,28 @@
     }
     const entryTypeLabels = { institutional: "三大法人", trust: "投信" };
     for (const r of results) {
-      const tr = document.createElement("tr");
-      const textCell = (text, alignLeft) => {
-        const td = document.createElement("td");
-        if (alignLeft) td.style.textAlign = "left";
-        td.textContent = text;
-        return td;
-      };
-      tr.appendChild(textCell(r.code, true));
-      tr.appendChild(textCell(r.name, true));
-      tr.appendChild(textCell(r.industry, true));
-      tr.appendChild(textCell(fmtNum(r.close)));
-      tr.appendChild(textCell(r.inst_streak_days > 0 ? `${r.inst_streak_days}` : "-"));
-      tr.appendChild(textCell(r.inst_streak_net_lots != null ? r.inst_streak_net_lots.toLocaleString("zh-TW") : "-"));
-      tr.appendChild(textCell(r.trust_streak_days > 0 ? `${r.trust_streak_days}` : "-"));
-      tr.appendChild(textCell(r.trust_streak_net_lots != null ? r.trust_streak_net_lots.toLocaleString("zh-TW") : "-"));
-      tr.appendChild(textCell(r.pe_ratio != null ? fmtNum(r.pe_ratio) : "-"));
-      tr.appendChild(textCell(r.dividend_yield != null ? `${fmtNum(r.dividend_yield)}%` : "-"));
-      const yoyTd = document.createElement("td");
+      const tr = make("tr");
+      tr.append(textCell(r.code, true), textCell(r.name, true), textCell(r.industry, true), textCell(fmtNum(r.close)),
+        textCell(r.inst_streak_days > 0 ? `${r.inst_streak_days}` : "-"),
+        textCell(r.inst_streak_net_lots != null ? r.inst_streak_net_lots.toLocaleString("zh-TW") : "-"),
+        textCell(r.trust_streak_days > 0 ? `${r.trust_streak_days}` : "-"),
+        textCell(r.trust_streak_net_lots != null ? r.trust_streak_net_lots.toLocaleString("zh-TW") : "-"),
+        textCell(r.pe_ratio != null ? fmtNum(r.pe_ratio) : "-"),
+        textCell(r.dividend_yield != null ? `${fmtNum(r.dividend_yield)}%` : "-"));
+      const yoyTd = make("td");
       if (r.revenue_yoy_pct === null || r.revenue_yoy_pct === undefined) {
         yoyTd.textContent = "-";
       } else {
         yoyTd.className = r.revenue_yoy_pct > 0 ? "up" : r.revenue_yoy_pct < 0 ? "down" : "";
         yoyTd.textContent = `${r.revenue_yoy_pct > 0 ? "+" : ""}${r.revenue_yoy_pct.toFixed(1)}%`;
       }
-      tr.appendChild(yoyTd);
-      tr.appendChild(textCell(r.eps !== null && r.eps !== undefined ? `${fmtNum(r.eps)}（${r.eps_period}）` : "-"));
-      tr.appendChild(textCell(r.avg_trade_value_wan != null ? r.avg_trade_value_wan.toLocaleString("zh-TW") : "-"));
+      tr.append(yoyTd, textCell(r.eps !== null && r.eps !== undefined ? `${fmtNum(r.eps)}（${r.eps_period}）` : "-"),
+        textCell(r.avg_trade_value_wan != null ? r.avg_trade_value_wan.toLocaleString("zh-TW") : "-"));
 
-      const entryTypeCell = document.createElement("td");
+      const entryTypeCell = make("td");
       entryTypeCell.style.textAlign = "left";
       (r.entry_type || []).forEach((t) => {
-        const b = document.createElement("span");
-        b.className = "badge category-trend";
-        b.textContent = entryTypeLabels[t] || t;
-        entryTypeCell.appendChild(b);
+        entryTypeCell.appendChild(make("span", "badge category-trend", entryTypeLabels[t] || t));
       });
       tr.appendChild(entryTypeCell);
 

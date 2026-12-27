@@ -11,7 +11,7 @@
     const current = industryFilter.value;
     industryFilter.innerHTML = '<option value="">全部</option>';
     for (const ind of industries) {
-      const opt = document.createElement("option");
+      const opt = make("option");
       opt.value = ind;
       opt.textContent = ind;
       industryFilter.appendChild(opt);
@@ -36,16 +36,10 @@
     const pageRows = rows.slice((screenerPage - 1) * SCREENER_PAGE_SIZE, screenerPage * SCREENER_PAGE_SIZE);
 
     for (const r of pageRows) {
-      const tr = document.createElement("tr");
+      const tr = make("tr");
 
-      const textCell = (text, alignLeft) => {
-        const td = document.createElement("td");
-        if (alignLeft) td.style.textAlign = "left";
-        td.textContent = text;
-        return td;
-      };
       const pctCell = (val) => {
-        const td = document.createElement("td");
+        const td = make("td");
         if (val === null || val === undefined || Number.isNaN(val)) {
           td.textContent = "-";
         } else {
@@ -55,24 +49,16 @@
         return td;
       };
 
-      tr.appendChild(textCell(r.code, true));
-      tr.appendChild(textCell(r.name, true));
-      tr.appendChild(textCell(r.industry, true));
-      const scoreTd = document.createElement("td");
-      scoreTd.className = r.fit_score > 0 ? "pos" : r.fit_score < 0 ? "neg" : "flat";
+      tr.append(textCell(r.code, true), textCell(r.name, true), textCell(r.industry, true));
+      const scoreTd = make("td", r.fit_score > 0 ? "pos" : r.fit_score < 0 ? "neg" : "flat");
       scoreTd.style.fontWeight = "700";
       scoreTd.textContent = (r.fit_score > 0 ? "+" : "") + r.fit_score;
-      tr.appendChild(scoreTd);
-      tr.appendChild(textCell(fmtNum(r.close)));
-      tr.appendChild(textCell(fmtNum(r.monthly_avg)));
-      tr.appendChild(textCell(fmtNum(r.entry_ref_price)));
-      const levelTd = document.createElement("td");
+      tr.append(scoreTd, textCell(fmtNum(r.close)), textCell(fmtNum(r.monthly_avg)), textCell(fmtNum(r.entry_ref_price)));
+      const levelTd = make("td");
       levelTd.style.fontWeight = "700";
       levelTd.textContent = r.boll_level != null ? r.boll_level : "-";
-      tr.appendChild(levelTd);
-      tr.appendChild(pctCell(r.ma20_slope_pct));
-      tr.appendChild(pctCell(r.chip_bias_20));
-      const instTd = document.createElement("td");
+      tr.append(levelTd, pctCell(r.ma20_slope_pct), pctCell(r.chip_bias_20));
+      const instTd = make("td");
       if (r.institutional_recent_net_lots == null) {
         instTd.textContent = "-";
       } else {
@@ -87,7 +73,7 @@
         holdersTd.style.color = "var(--text-muted)";
       }
       tr.appendChild(holdersTd);
-      const holderChgTd = document.createElement("td");
+      const holderChgTd = make("td");
       if (!r.holders_reliable) {
         holderChgTd.textContent = "-";
         holderChgTd.className = "flat";
@@ -97,12 +83,9 @@
         holderChgTd.className = r.holders_1000_change > 0 ? "pos" : r.holders_1000_change < 0 ? "neg" : "flat";
         holderChgTd.textContent = `${r.holders_1000_change > 0 ? "+" : ""}${r.holders_1000_change}`;
       }
-      tr.appendChild(holderChgTd);
-      tr.appendChild(textCell(r.avg_trade_value_wan != null ? r.avg_trade_value_wan.toLocaleString("zh-TW") : "-"));
-      tr.appendChild(textCell(r.long_term_bull_pct != null ? `${r.long_term_bull_pct.toFixed(1)}%` : "-"));
-      tr.appendChild(pctCell(r.revenue_mom_pct));
-      tr.appendChild(pctCell(r.revenue_yoy_pct));
-      tr.appendChild(pctCell(r.revenue_cum_yoy_pct));
+      tr.append(holderChgTd, textCell(r.avg_trade_value_wan != null ? r.avg_trade_value_wan.toLocaleString("zh-TW") : "-"),
+        textCell(r.long_term_bull_pct != null ? `${r.long_term_bull_pct.toFixed(1)}%` : "-"), pctCell(r.revenue_mom_pct),
+        pctCell(r.revenue_yoy_pct), pctCell(r.revenue_cum_yoy_pct));
       tr.appendChild(textCell(
         r.eps !== null && r.eps !== undefined ? `${fmtNum(r.eps)}（${r.eps_period}）` : "-"
       ));
@@ -111,53 +94,38 @@
         peTd.className = "neg";
         peTd.title = "本益比超過 40 倍，評分已扣分提醒估值偏高";
       }
-      tr.appendChild(peTd);
-      tr.appendChild(textCell(r.dividend_yield != null ? `${fmtNum(r.dividend_yield)}%` : "-"));
+      tr.append(peTd, textCell(r.dividend_yield != null ? `${fmtNum(r.dividend_yield)}%` : "-"));
 
-      const entryTypeCell = document.createElement("td");
+      const entryTypeCell = make("td");
       entryTypeCell.style.textAlign = "left";
       const entryTypeLabels = { boll_pullback: "布林下軌拉回", disposition_pullback: "處置回檔" };
       (r.entry_type || []).forEach((t) => {
-        const b = document.createElement("span");
-        b.className = "badge category-trend";
-        b.textContent = entryTypeLabels[t] || t;
-        entryTypeCell.appendChild(b);
+        entryTypeCell.appendChild(make("span", "badge category-trend", entryTypeLabels[t] || t));
       });
       tr.appendChild(entryTypeCell);
 
-      const badgeCell = document.createElement("td");
+      const badgeCell = make("td");
       badgeCell.style.textAlign = "left";
       if (r.is_disposition) {
-        const b = document.createElement("span");
-        b.className = "badge disposition";
-        b.textContent = "處置股";
+        const b = make("span", "badge disposition", "處置股");
         if (r.disposition_reason) b.title = r.disposition_reason;
         badgeCell.appendChild(b);
       }
       if (r.is_attention) {
-        const b = document.createElement("span");
-        b.className = "badge attention";
-        b.textContent = "注意股";
-        badgeCell.appendChild(b);
+        badgeCell.appendChild(make("span", "badge attention", "注意股"));
       }
       if (r.distribution_risk) {
-        const b = document.createElement("span");
-        b.className = "badge disposition";
-        b.textContent = "⚠ 疑似出貨";
+        const b = make("span", "badge disposition", "⚠ 疑似出貨");
         b.title = "近20日量能偏空 + 大戶人數減少";
         badgeCell.appendChild(b);
       }
       if (r.chip_revenue_divergence) {
-        const b = document.createElement("span");
-        b.className = "badge attention";
-        b.textContent = "⚠ 籌碼營收背離";
+        const b = make("span", "badge attention", "⚠ 籌碼營收背離");
         b.title = "近20日籌碼明顯偏多，但營收年增卻明顯衰退，買盤可能是題材面而非基本面";
         badgeCell.appendChild(b);
       }
       if (r.pe_high) {
-        const b = document.createElement("span");
-        b.className = "badge attention";
-        b.textContent = "本益比偏高";
+        const b = make("span", "badge attention", "本益比偏高");
         b.title = "本益比超過 40 倍，估值相對偏貴，可能是題材／成長性溢價";
         badgeCell.appendChild(b);
       }

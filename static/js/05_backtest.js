@@ -90,8 +90,7 @@
   }
 
   function buildBacktestContainer() {
-    const wrap = document.createElement("div");
-    wrap.className = "backtest-modal";
+    const wrap = make("div", "backtest-modal");
     wrap.innerHTML = `
       <div class="bt-form">
         <div class="bt-field">
@@ -137,8 +136,7 @@
   }
 
   function buildLiveSignalContent(data) {
-    const box = document.createElement("div");
-    box.className = "bt-live-box";
+    const box = make("div", "bt-live-box");
     const timeLabel = data.timeframe === "daily" ? "日K" : data.timeframe === "60m" ? "60分K" : "5分K";
     const barNote = data.is_live_bar_synthetic
       ? `（最新一根是用目前報價試算出的「假設現在收盤」臨時K棒，盤中價格還會變動，正式訊號要等這根K棒真的收盤才算數）`
@@ -181,11 +179,9 @@
   }
 
   function buildOptimizeResultContent(data) {
-    const box = document.createElement("div");
-    box.className = "bt-optimize-box";
+    const box = make("div", "bt-optimize-box");
 
-    const note = document.createElement("p");
-    note.className = "note";
+    const note = make("p", "note");
     note.innerHTML =
       `把整段歷史資料切成前後兩段：` +
       `<strong>訓練期（${escapeHtml(data.train_period.from)} ~ ${escapeHtml(data.train_period.to)}，共${data.train_period.days}根）</strong>` +
@@ -196,19 +192,17 @@
     box.appendChild(note);
 
     const better = (data.out_of_sample_optimized.total_return_pct ?? -Infinity) > (data.out_of_sample_default.total_return_pct ?? -Infinity);
-    const verdict = document.createElement("p");
-    verdict.className = `bt-live-verdict ${better ? "up" : "down"}`;
+    const verdict = make("p", `bt-live-verdict ${better ? "up" : "down"}`);
     verdict.textContent = better
       ? `✓ 這組最佳化參數在測試期（沒看過的資料）贏過預設參數，比較值得參考`
       : `✗ 這組訓練期表現最好的參數，到測試期反而沒贏過（或打平）預設參數——這就是「樣本內最佳」不等於「樣本外有效」的常見陷阱，結果照實顯示，不是要騙你`;
     box.appendChild(verdict);
 
-    const paramsP = document.createElement("p");
-    paramsP.className = "bt-live-meta";
+    const paramsP = make("p", "bt-live-meta");
     paramsP.innerHTML = `<strong>最佳化參數：</strong>${escapeHtml(fmtParams(data.best_params))}　　<strong>預設參數：</strong>${escapeHtml(fmtParams(data.default_params))}`;
     box.appendChild(paramsP);
 
-    const table = document.createElement("table");
+    const table = make("table");
     const metricRow = (label, key, isPct, tip) => {
       const o = data.out_of_sample_optimized[key];
       const d = data.out_of_sample_default[key];
@@ -232,10 +226,8 @@
     `;
     box.appendChild(table);
 
-    const h5 = document.createElement("h4");
-    h5.textContent = "訓練期候選參數排名（僅供參考，不代表測試期表現）";
-    box.appendChild(h5);
-    const topTable = document.createElement("table");
+    box.appendChild(make("h4", null, "訓練期候選參數排名（僅供參考，不代表測試期表現）"));
+    const topTable = make("table");
     topTable.innerHTML = `
       <thead><tr><th style="text-align:left">參數</th><th>訓練期總報酬率</th><th>訓練期Sharpe</th></tr></thead>
       <tbody>
@@ -250,24 +242,20 @@
     `;
     box.appendChild(topTable);
 
-    const disclaimer = document.createElement("p");
-    disclaimer.className = "disclaimer";
-    disclaimer.textContent = "參數優化是對歷史資料的統計搜尋，測試期贏過預設參數不代表真正的未來也會贏，更不是投資建議；訓練/測試期切分越短，結果越容易被單一段特殊走勢主導，建議搭配較長的回測期間（如5年以上）一起看。";
-    box.appendChild(disclaimer);
+    box.appendChild(make("p", "disclaimer", "參數優化是對歷史資料的統計搜尋，測試期贏過預設參數不代表真正的未來也會贏，更不是投資建議；訓練/測試期切分越短，結果越容易被單一段特殊走勢主導，建議搭配較長的回測期間（如5年以上）一起看。"));
 
     return box;
   }
 
   function buildCompareTable(data, onPickStrategy) {
-    const wrap = document.createElement("div");
-    const note = document.createElement("p");
-    note.className = "note";
+    const wrap = make("div");
+    const note = make("p", "note");
     note.innerHTML = `同一段歷史資料（<strong>${escapeHtml(data.period.from)} ~ ${escapeHtml(data.period.to)}</strong>），六種策略都用預設參數各跑一次，` +
       `依總報酬率排序，買進持有報酬率為 <strong>${data.buy_hold_return_pct > 0 ? "+" : ""}${data.buy_hold_return_pct}%</strong>。` +
       `這只是這檔股票、這段期間、這個K線週期下的歷史排名，不是「哪種策略比較好」的通用結論，點一列可以直接切換到該策略看完整K線圖。`;
     wrap.appendChild(note);
 
-    const table = document.createElement("table");
+    const table = make("table");
     table.innerHTML = `
       <thead><tr><th>策略</th><th>總報酬率</th><th>最大回撤</th><th>交易次數</th><th>勝率</th><th>平均每筆</th><th>Sharpe${infoIcon("風險調整後報酬（年化），同樣報酬率過程越平穩分數越高，假設無風險利率為0")}</th><th>獲利因子${infoIcon("總獲利÷總虧損，越大代表賺的比賠的多很多")}</th></tr></thead>
       <tbody>
@@ -309,14 +297,7 @@
     // 初始資金設多少，策略線跟買進持有線永遠在同一個尺度上，才疊得起來比較。
     container.innerHTML = "";
     if (!strategyCurve.length || !initialCapital) return;
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth, height: 160,
-      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
-      grid: { vertLines: { color: cssVar("--gridline") }, horzLines: { color: cssVar("--gridline") } },
-      rightPriceScale: { borderColor: cssVar("--border") },
-      timeScale: { borderColor: cssVar("--border"), fixLeftEdge: true, fixRightEdge: true },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
-    });
+    const chart = baseChart(container, 160);
     const toPct = (curve) => curve.map((p) => ({ time: rocToBusinessDay(p.date), value: (p.equity / initialCapital - 1) * 100 }));
     const stratSeries = chart.addSeries(LightweightCharts.LineSeries, {
       color: cssVar("--series-1"), lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
@@ -330,7 +311,6 @@
       bhSeries.setData(toPct(buyHoldCurve));
     }
     chart.timeScale().fitContent();
-    watchChartResize(chart, container);
     return chart;
   }
 
@@ -343,14 +323,7 @@
       peak = Math.max(peak, p.equity);
       return { time: rocToBusinessDay(p.date), value: peak > 0 ? (p.equity - peak) / peak * 100 : 0 };
     });
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth, height: 90,
-      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
-      grid: { vertLines: { color: cssVar("--gridline") }, horzLines: { color: cssVar("--gridline") } },
-      rightPriceScale: { borderColor: cssVar("--border") },
-      timeScale: { borderColor: cssVar("--border"), fixLeftEdge: true, fixRightEdge: true },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
-    });
+    const chart = baseChart(container, 90);
     const ddColor = hexAlpha(cssVar("--down"), "2e");
     const series = chart.addSeries(LightweightCharts.BaselineSeries, {
       baseValue: { type: "price", price: 0 },
@@ -360,18 +333,7 @@
     });
     series.setData(dd);
     chart.timeScale().fitContent();
-    watchChartResize(chart, container);
     return chart;
-  }
-
-  function watchChartResize(chart, container) {
-    const resizeObserver = new ResizeObserver((entries) => {
-      const w = entries[0].contentRect.width;
-      if (w > 0) chart.applyOptions({ width: w });
-    });
-    resizeObserver.observe(container);
-    const originalRemove = chart.remove.bind(chart);
-    chart.remove = () => { resizeObserver.disconnect(); originalRemove(); };
   }
 
   function buildYearlyReturns(curve, initialCapital) {
@@ -396,17 +358,8 @@
     container.innerHTML = "";
     if (!candles.length) return null;
 
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth, height: 320,
-      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
-      grid: { vertLines: { color: cssVar("--gridline") }, horzLines: { color: cssVar("--gridline") } },
-      rightPriceScale: { borderColor: cssVar("--border") },
-      timeScale: {
-        borderColor: cssVar("--border"),
-        fixLeftEdge: true, fixRightEdge: true,
-        tickMarkFormatter: (time) => { const [, m, d] = time.split("-"); return `${parseInt(m, 10)}/${parseInt(d, 10)}`; },
-      },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
+    const chart = baseChart(container, 320, {
+      tickMarkFormatter: (time) => { const [, m, d] = time.split("-"); return `${parseInt(m, 10)}/${parseInt(d, 10)}`; },
     });
 
     const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
@@ -439,27 +392,22 @@
     const seriesMarkers = LightweightCharts.createSeriesMarkers(candleSeries, markers);
 
     chart.timeScale().fitContent();
-    watchChartResize(chart, container);
     return { chart, candleSeries, bollUpperSeries, bollLowerSeries, seriesMarkers };
   }
 
   function buildBacktestResults(data) {
-    const wrap = document.createElement("div");
+    const wrap = make("div");
     const unit = data.timeframe === "daily" ? "根日K" : data.timeframe === "60m" ? "根60分K" : "根5分K";
 
-    const note = document.createElement("p");
-    note.className = "note";
+    const note = make("p", "note");
     note.innerHTML =
       `以下是「${escapeHtml(data.strategy_name)}」策略在 <strong>${escapeHtml(data.period.from)} ~ ${escapeHtml(data.period.to)}</strong>` +
       `（共 ${data.period.days} ${unit}）的歷史回溯模擬結果——訊號用當根收盤後算出、下一根開盤才進出場，` +
       `避免用到當下還沒發生的價格。<strong>這是歷史資料統計，不是未來報酬的保證</strong>，也沒有考慮滑價、跌停鎖死無法成交等實務限制，請自行判斷風險。`;
     wrap.appendChild(note);
 
-    const candleH1 = document.createElement("h4");
-    candleH1.textContent = "K線圖（買賣點位標記，圖上可滾輪縮放、拖曳平移）";
-    wrap.appendChild(candleH1);
-    const legend = document.createElement("div");
-    legend.className = "bt-candle-legend";
+    wrap.appendChild(make("h4", null, "K線圖（買賣點位標記，圖上可滾輪縮放、拖曳平移）"));
+    const legend = make("div", "bt-candle-legend");
     legend.innerHTML = `
       <div class="item"><span class="swatch buy"></span>買進</div>
       <div class="item"><span class="swatch sell"></span>賣出</div>
@@ -468,8 +416,7 @@
       </label>
     `;
     wrap.appendChild(legend);
-    const candleWrap = document.createElement("div");
-    candleWrap.className = "bt-candle-wrap";
+    const candleWrap = make("div", "bt-candle-wrap");
     wrap.appendChild(candleWrap);
     // lightweight-charts 建圖時要讀容器的實際像素寬度，但這個函式回傳的 wrap 這時候
     // 還是一棵沒接上文件的分支（呼叫端等這個函式return之後才會整棵接上DOM），容器寬度
@@ -488,11 +435,9 @@
       candleChart.bollLowerSeries.applyOptions({ visible: e.target.checked });
     });
 
-    const grid = document.createElement("div");
-    grid.className = "ref-grid";
     const retClass = data.total_return_pct > 0 ? "up" : data.total_return_pct < 0 ? "down" : "";
     const bhClass = data.buy_hold_return_pct > 0 ? "up" : data.buy_hold_return_pct < 0 ? "down" : "";
-    const items = [
+    wrap.appendChild(refGrid([
       ["策略總報酬率", `<span class="${retClass}">${data.total_return_pct > 0 ? "+" : ""}${data.total_return_pct}%</span>`],
       ["買進持有報酬率", `<span class="${bhClass}">${data.buy_hold_return_pct > 0 ? "+" : ""}${data.buy_hold_return_pct}%</span>`],
       ["最大回撤", `<span class="down">${data.max_drawdown_pct}%</span>`],
@@ -506,43 +451,30 @@
         backtestRatioSpan(data.sharpe_ratio)],
       [`Sortino ratio（年化）${infoIcon("跟 Sharpe 一樣，但只計入下跌時的波動（上漲的波動不扣分），通常比 Sharpe 更能反映交易策略真正該在意的風險。")}`,
         backtestRatioSpan(data.sortino_ratio)],
-    ];
-    for (const [label, value] of items) {
-      const item = document.createElement("div");
-      item.className = "ref-item";
-      item.innerHTML = `<div class="label">${label}</div><div class="value">${value}</div>`;
-      grid.appendChild(item);
-    }
-    wrap.appendChild(grid);
+    ]));
 
     if (data.open_position) {
-      const op = document.createElement("p");
-      op.className = "note";
+      const op = make("p", "note");
       const opClass = data.open_position.unrealized_return_pct > 0 ? "up" : "down";
       op.innerHTML = `目前仍持有中（${escapeHtml(data.open_position.buy_date)} 進場 @ ${fmtNum(data.open_position.buy_price, 2)}），` +
         `未實現報酬 <span class="${opClass}">${data.open_position.unrealized_return_pct > 0 ? "+" : ""}${data.open_position.unrealized_return_pct}%</span>（已計入上方統計）。`;
       wrap.appendChild(op);
     }
 
-    const h1 = document.createElement("h4");
-    h1.textContent = "累積報酬走勢（vs. 買進持有）";
-    wrap.appendChild(h1);
-    const equityLegend = document.createElement("div");
-    equityLegend.className = "bt-candle-legend";
+    wrap.appendChild(make("h4", null, "累積報酬走勢（vs. 買進持有）"));
+    const equityLegend = make("div", "bt-candle-legend");
     equityLegend.innerHTML = `
       <div class="item"><span class="line-swatch strat"></span>策略</div>
       <div class="item"><span class="line-swatch bh"></span>買進持有</div>
     `;
     wrap.appendChild(equityLegend);
-    const equityWrap = document.createElement("div");
-    equityWrap.className = "bt-equity-wrap";
+    const equityWrap = make("div", "bt-equity-wrap");
     wrap.appendChild(equityWrap);
 
-    const ddH = document.createElement("h4");
+    const ddH = make("h4");
     ddH.innerHTML = `回撤%${infoIcon("資產相對「歷史最高點」跌了幾%，越接近0代表越貼近前波高點，數字越負代表曾經套牢越深。")}`;
     wrap.appendChild(ddH);
-    const ddWrap = document.createElement("div");
-    ddWrap.className = "bt-dd-wrap";
+    const ddWrap = make("div", "bt-dd-wrap");
     wrap.appendChild(ddWrap);
     requestAnimationFrame(() => {
       drawEquityCompareChart(equityWrap, data.equity_curve, data.buy_hold_equity_curve, data.initial_capital);
@@ -551,11 +483,8 @@
 
     const yearlyReturns = buildYearlyReturns(data.equity_curve, data.initial_capital);
     if (yearlyReturns.length > 1) {
-      const yH = document.createElement("h4");
-      yH.textContent = "年度報酬";
-      wrap.appendChild(yH);
-      const yearGrid = document.createElement("div");
-      yearGrid.className = "bt-year-grid";
+      wrap.appendChild(make("h4", null, "年度報酬"));
+      const yearGrid = make("div", "bt-year-grid");
       yearGrid.innerHTML = yearlyReturns.map((y) => `
         <div class="bt-year-item">
           <div class="year">${y.year}</div>
@@ -565,16 +494,11 @@
       wrap.appendChild(yearGrid);
     }
 
-    const h2 = document.createElement("h4");
-    h2.textContent = `交易紀錄（共 ${data.trades.length} 筆）`;
-    wrap.appendChild(h2);
+    wrap.appendChild(make("h4", null, `交易紀錄（共 ${data.trades.length} 筆）`));
     if (!data.trades.length) {
-      const empty = document.createElement("p");
-      empty.className = "empty";
-      empty.textContent = "回測期間內沒有出現進出場訊號";
-      wrap.appendChild(empty);
+      wrap.appendChild(make("p", "empty", "回測期間內沒有出現進出場訊號"));
     } else {
-      const table = document.createElement("table");
+      const table = make("table");
       table.innerHTML = `
         <thead><tr><th>買進日</th><th>買進價</th><th>賣出日</th><th>賣出價</th><th>報酬率</th></tr></thead>
         <tbody>
@@ -592,10 +516,7 @@
       wrap.appendChild(table);
     }
 
-    const disclaimer = document.createElement("p");
-    disclaimer.className = "disclaimer";
-    disclaimer.textContent = "回測未考慮實際成交量能否吃單、除權息調整、融資融券等因素，僅為策略邏輯的歷史參考，不構成投資建議。";
-    wrap.appendChild(disclaimer);
+    wrap.appendChild(make("p", "disclaimer", "回測未考慮實際成交量能否吃單、除權息調整、融資融券等因素，僅為策略邏輯的歷史參考，不構成投資建議。"));
 
     return wrap;
   }
@@ -644,147 +565,34 @@
       }
     };
 
-    const collectRangeParams = (target) => {
-      const timeframe = container.querySelector("#btTimeframe").value;
-      if (timeframe === "daily") {
-        target.set("months", container.querySelector("#btMonths").value);
-      } else {
-        target.set("days", container.querySelector("#btDays").value);
-      }
+    const field = (id) => container.querySelector(id);
+    // 四個按鈕送出去的共同參數；withStrategy：帶上策略和它的參數，withMoney：帶上資金和手續費
+    const query = (withStrategy, withMoney) => {
+      const strategy = field("#btStrategy").value, timeframe = field("#btTimeframe").value;
+      const q = new URLSearchParams({ code: state.selectedCode, timeframe });
+      q.set(...(timeframe === "daily" ? ["months", field("#btMonths").value] : ["days", field("#btDays").value]));
+      if (withStrategy) q.set("strategy", strategy);
+      if (withStrategy === "params") collectStrategyParams(strategy, q);
+      if (withMoney) { q.set("initial_capital", field("#btCapital").value); q.set("include_fee", field("#btFee").checked ? "1" : "0"); }
+      return q;
     };
+    const run = (target, api, q, loading, build, what) =>
+      loadInto(field(target), `/api/${api}?${q}`, loading, (d) => (d.error ? String(d.error) : build(d)), `${what}失敗，請稍後再試`);
 
-    const runFullBacktest = async () => {
-      const resultsEl = container.querySelector("#btResults");
-      const strategy = container.querySelector("#btStrategy").value;
-      const timeframe = container.querySelector("#btTimeframe").value;
-      const params = new URLSearchParams({
-        code: state.selectedCode,
-        strategy,
-        timeframe,
-        initial_capital: container.querySelector("#btCapital").value,
-        include_fee: container.querySelector("#btFee").checked ? "1" : "0",
-      });
-      collectRangeParams(params);
-      collectStrategyParams(strategy, params);
-      resultsEl.innerHTML = `<p class="empty"><span class="spinner"></span>回測執行中…</p>`;
-      try {
-        const res = await fetch(`/api/backtest?${params.toString()}`);
-        const data = await res.json();
-        if (modalBody.firstElementChild !== container) return; // 使用者已關閉或切換
-        if (data.error) {
-          resultsEl.innerHTML = `<p class="empty">${escapeHtml(data.error)}</p>`;
-          return;
-        }
-        resultsEl.innerHTML = "";
-        resultsEl.appendChild(buildBacktestResults(data));
-      } catch (err) {
-        console.error(err);
-        if (modalBody.firstElementChild === container) {
-          resultsEl.innerHTML = `<p class="empty">回測失敗，請稍後再試</p>`;
-        }
-      }
-    };
-    container.querySelector("#btRunBtn").addEventListener("click", runFullBacktest);
-
-    container.querySelector("#btCompareBtn").addEventListener("click", async () => {
-      const resultsEl = container.querySelector("#btResults");
-      const timeframe = container.querySelector("#btTimeframe").value;
-      const params = new URLSearchParams({
-        code: state.selectedCode,
-        timeframe,
-        initial_capital: container.querySelector("#btCapital").value,
-        include_fee: container.querySelector("#btFee").checked ? "1" : "0",
-      });
-      collectRangeParams(params);
-      resultsEl.innerHTML = `<p class="empty"><span class="spinner"></span>比較六種策略中…（要跑六次回測，稍等一下）</p>`;
-      try {
-        const res = await fetch(`/api/backtest_compare?${params.toString()}`);
-        const data = await res.json();
-        if (modalBody.firstElementChild !== container) return;
-        if (data.error) {
-          resultsEl.innerHTML = `<p class="empty">${escapeHtml(data.error)}</p>`;
-          return;
-        }
-        resultsEl.innerHTML = "";
-        resultsEl.appendChild(buildCompareTable(data, (strategy) => {
-          container.querySelector("#btStrategy").value = strategy;
-          updateParamFields();
-          runFullBacktest();
-        }));
-      } catch (err) {
-        console.error(err);
-        if (modalBody.firstElementChild === container) {
-          resultsEl.innerHTML = `<p class="empty">比較失敗，請稍後再試</p>`;
-        }
-      }
-    });
-
-    container.querySelector("#btLiveBtn").addEventListener("click", async () => {
-      const liveEl = container.querySelector("#btLiveResult");
-      const strategy = container.querySelector("#btStrategy").value;
-      const timeframe = container.querySelector("#btTimeframe").value;
-      const params = new URLSearchParams({ code: state.selectedCode, strategy, timeframe });
-      collectRangeParams(params);
-      collectStrategyParams(strategy, params);
-      liveEl.innerHTML = `<p class="empty"><span class="spinner"></span>即時判斷中…</p>`;
-      try {
-        const res = await fetch(`/api/backtest_live?${params.toString()}`);
-        const data = await res.json();
-        if (modalBody.firstElementChild !== container) return;
-        if (data.error) {
-          liveEl.innerHTML = `<p class="empty">${escapeHtml(data.error)}</p>`;
-          return;
-        }
-        liveEl.innerHTML = "";
-        liveEl.appendChild(buildLiveSignalContent(data));
-      } catch (err) {
-        console.error(err);
-        if (modalBody.firstElementChild === container) {
-          liveEl.innerHTML = `<p class="empty">即時判斷失敗，請稍後再試</p>`;
-        }
-      }
-    });
-
-    container.querySelector("#btOptimizeBtn").addEventListener("click", async () => {
-      const optEl = container.querySelector("#btOptimizeResult");
-      const strategy = container.querySelector("#btStrategy").value;
-      const timeframe = container.querySelector("#btTimeframe").value;
-      const params = new URLSearchParams({
-        code: state.selectedCode,
-        strategy,
-        timeframe,
-        initial_capital: container.querySelector("#btCapital").value,
-        include_fee: container.querySelector("#btFee").checked ? "1" : "0",
-      });
-      collectRangeParams(params);
-      optEl.innerHTML = `<p class="empty"><span class="spinner"></span>參數優化中…（要跑完一組參數網格，稍等一下）</p>`;
-      try {
-        const res = await fetch(`/api/backtest_optimize?${params.toString()}`);
-        const data = await res.json();
-        if (modalBody.firstElementChild !== container) return;
-        if (data.error) {
-          optEl.innerHTML = `<p class="empty">${escapeHtml(data.error)}</p>`;
-          return;
-        }
-        optEl.innerHTML = "";
-        optEl.appendChild(buildOptimizeResultContent(data));
-      } catch (err) {
-        console.error(err);
-        if (modalBody.firstElementChild === container) {
-          optEl.innerHTML = `<p class="empty">參數優化失敗，請稍後再試</p>`;
-        }
-      }
-    });
+    const runFullBacktest = () => run("#btResults", "backtest", query("params", true), "回測執行中…", buildBacktestResults, "回測");
+    field("#btRunBtn").addEventListener("click", runFullBacktest);
+    field("#btCompareBtn").addEventListener("click", () => run("#btResults", "backtest_compare", query(false, true), "比較六種策略中…（要跑六次回測，稍等一下）",
+      (d) => buildCompareTable(d, (strategy) => {
+        field("#btStrategy").value = strategy;
+        updateParamFields();
+        runFullBacktest();
+      }), "比較"));
+    field("#btLiveBtn").addEventListener("click", () => run("#btLiveResult", "backtest_live", query("params", false), "即時判斷中…", buildLiveSignalContent, "即時判斷"));
+    field("#btOptimizeBtn").addEventListener("click", () => run("#btOptimizeResult", "backtest_optimize", query("name", true),
+      "參數優化中…（要跑完一組參數網格，稍等一下）", buildOptimizeResultContent, "參數優化"));
   }
 
-  $("#backtestBtn").addEventListener("click", () => {
-    if (state.selectedIsIndex || !state.selectedCode) {
-      const container = document.createElement("div");
-      container.innerHTML = `<p class="empty">請先從觀察清單、選股結果或漲跌排行點選一檔個股（回測不支援大盤指數）</p>`;
-      openModal("策略回測", container);
-      return;
-    }
-    const name = state.selectedName || state.selectedCode;
+  onStockButton("#backtestBtn", "策略回測", (code, name) => {
     const container = buildBacktestContainer();
     openModal(`策略回測：${name}`, container);
     wireBacktestContainer(container);

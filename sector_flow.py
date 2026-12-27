@@ -199,7 +199,7 @@ def build_sector_flow_heatmap():
                 return v["change_pct"]
         return -999
 
-    industries = sorted(industries, key=latest_change, reverse=True)
+    industries = sorted(sorted(industries), key=latest_change, reverse=True)
     rows = []
     for industry in industries:
         if industry == "未分類":

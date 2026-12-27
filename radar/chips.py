@@ -3,7 +3,6 @@
 給 stock.py 的個股頁用；margin_market_stats() 另外做全市場回測。
 """
 import json
-import math
 
 import numpy as np
 import pandas as pd

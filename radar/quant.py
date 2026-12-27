@@ -17,8 +17,8 @@ import pandas as pd
 
 from app_core import atomic_write_json
 
-from .common import DATA_DIR, db
-from .stock import clean, wide
+from .common import clean, DATA_DIR, db
+from .stock import wide
 
 OUT = DATA_DIR / "quant.json"
 MIN_AMT = 2e7        # 20 日均成交額 2,000 萬以上才進統計母體

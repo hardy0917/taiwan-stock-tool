@@ -24,13 +24,6 @@
     return `${r > 0 ? "+" : ""}${fmtNum(r === 0 ? 0 : r, digits)}%`;
   };
 
-  function make(tag, cls, text) {
-    const el = document.createElement(tag);
-    if (cls) el.className = cls;
-    if (text != null) el.textContent = text;
-    return el;
-  }
-
   function clearSignals() {
     signalToken++;
     signalData = null;
@@ -289,8 +282,7 @@
     }
     table.appendChild(tb);
     wrap.appendChild(table);
-    box.appendChild(wrap);
-    box.appendChild(make("p", "sig-note muted", `最近 ${Math.min(12, done.length)} 筆，損益已扣成本；日K 的損益有把除權息算進去。次數不多，只能看個大概。`));
+    box.append(wrap, make("p", "sig-note muted", `最近 ${Math.min(12, done.length)} 筆，損益已扣成本；日K 的損益有把除權息算進去。次數不多，只能看個大概。`));
     return box;
   }
 
@@ -300,8 +292,7 @@
     if (!d?.status) { box.style.display = "none"; return; }
     box.style.display = "grid";
     const st = d.status;
-    box.appendChild(checkList(`做多條件：${st.rule}`, d.checks, `出場方式：${st.exit_text}。`));
-    box.appendChild(checkList("轉弱條件：全部成立就先避開", d.bear_checks, null));
+    box.append(checkList(`做多條件：${st.rule}`, d.checks, `出場方式：${st.exit_text}。`), checkList("轉弱條件：全部成立就先避開", d.bear_checks, null));
     const stats = statsBlock(tf);
     if (stats) box.appendChild(stats);
     const trades = tradesBlock(d, tf);

@@ -143,8 +143,7 @@ function header(){
     tile(spct(L.ma20 ? L.close / L.ma20 - 1 : null), `距月線（20 日均線 ${price(L.ma20)}）`, cls(L.ma20 ? L.close - L.ma20 : null)) +
     tile(L.main_cost ? price(L.main_cost) : '—', `主力估計均價（現價 ${L.main_cost ? spct(L.close / L.main_cost - 1) : '—'}）`) +
     tile(spct(L.vol5 ? main5 / L.vol5 : null), `5 日籌碼集中度（${lots(main5)} 張）`, cls(main5)) +
-    tile(spct(L.vol20 ? main20 / L.vol20 : null), `20 日籌碼集中度（${lots(main20)} 張）`, cls(main20)) +
-    (D.bottom ? tile(pct(D.bottom.p, 0), `<a href="../bottom.html">${D.bottom.bucket ? '同樣' + D.bottom.bucket + '的股票' : ''} 5 天後收高</a>（全部平均 ${pct(D.bottom.base, 0)}）`, cls(D.bottom.p - D.bottom.base)) : '');
+    tile(spct(L.vol20 ? main20 / L.vol20 : null), `20 日籌碼集中度（${lots(main20)} 張）`, cls(main20));
 }
 
 function observations(){

@@ -735,6 +735,17 @@
   .levels-line small.up { color: var(--up); } .levels-line small.down { color: var(--down); }
   .levels-line b { font-size: 13.5px; font-variant-numeric: tabular-nums; }
   .levels-line:hover b { text-decoration: underline; }
+  .forecast-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; width: 100%; margin: 0 0 12px; padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--gridline); border-radius: 0; background: none; text-align: left; font: inherit; }
+  .forecast-line:empty { display: none; }
+  .forecast-line small { font-size: 12px; color: var(--text-muted); }
+  .forecast-line b { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .forecast-line b.up { color: var(--up); } .forecast-line b.down { color: var(--down); }
+  .forecast-line:hover b { text-decoration: underline; }
+  #forecastBody h4 { margin: 20px 0 6px; }
+  #forecastBody td.strong { font-weight: 700; }
+  #forecastBody td.muted { color: var(--text-muted); }
+  #forecastBody details { margin-top: 20px; }
+  @media (max-width: 640px) { #forecastBody .sig-stats th, #forecastBody .sig-stats td { white-space: normal; padding: 6px 4px; } }
   .levels-chart { height: 340px; margin: 14px 0 12px; }
   .levels-table .num { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
   .levels-table .why { text-align: left; white-space: normal; min-width: 240px; line-height: 1.6; }
@@ -823,6 +834,7 @@
     <div class="nav-group">
       <button type="button" class="nav-cat" aria-expanded="false" aria-controls="navMenu-market">市場</button>
       <div class="nav-menu" id="navMenu-market">
+        <button type="button" id="navForecastBtn"><span>大盤預測</span><small>下一個交易日漲還是跌、大概多少</small></button>
         <button type="button" id="navLevelsBtn"><span>大盤壓力支撐</span><small>上面、下面各有哪些關卡</small></button>
         <button type="button" id="navBottomBtn"><span>大盤底部訊號</span><small>止跌、反攻到第幾步，過去準不準</small></button>
         <button type="button" class="radar-nav" data-radar="sectors.html"><span>族群強度</span><small>現在最強的 5 個族群和輪動</small></button>
@@ -830,7 +842,6 @@
         <button type="button" id="navTreemapBtn"><span>產業熱力圖</span><small>今天哪些產業漲、成交多大</small></button>
         <button type="button" id="navMarketBtn"><span>漲跌排行</span><small>漲幅、跌幅、成交量前 20 名</small></button>
         <button type="button" id="navWarnBtn"><span>注意股、處置股</span><small>目前被公告的股票</small></button>
-        <button type="button" class="radar-nav" data-radar="bottom.html"><span>抄底雷達</span><small>跌深的股票之後有沒有漲回來</small></button>
         <button type="button" id="navUsdJpyBtn"><span>美元/日圓</span><small>匯率走勢圖</small></button>
         <button type="button" id="navUsdTwdBtn"><span>美元/台幣</span><small>匯率走勢圖</small></button>
       </div>
@@ -874,6 +885,7 @@
   </section>
   <div class="home-side">
     <section class="card" id="homeBottomCard">
+      <button type="button" id="homeForecast" class="forecast-line" aria-label="看大盤預測"></button>
       <h2>大盤底部訊號</h2>
       <div id="homeBottomBody">載入中…</div>
     </section>
@@ -894,6 +906,10 @@
 
 <section class="card" id="trackCard" style="display:none">
   <div id="trackBody"></div>
+</section>
+
+<section class="card" id="forecastCard" style="display:none">
+  <div id="forecastBody"></div>
 </section>
 
 <section class="card" id="levelsCard" style="display:none">
@@ -1229,7 +1245,7 @@
 </section>
 
 <footer>
-  資料來源：台灣證券交易所（TWSE OpenAPI / MIS 即時揭示）、集中保管結算所（集保股權分散表）；籌碼雷達另外使用櫃買中心每日行情，以及券商網站「主力進出」頁的前 15 大買賣超分點。即時報價依證交所延遲規則提供，僅供參考，非投資建議。<br>
+  資料來源：台灣證券交易所（TWSE OpenAPI / MIS 即時揭示）、集中保管結算所（集保股權分散表）；籌碼雷達另外使用櫃買中心每日行情，以及券商網站「主力進出」頁的前 15 大買賣超分點；台指期報價取自鉅亨網，歷史資料取自 FinMind。即時報價依證交所延遲規則提供，僅供參考，非投資建議。<br>
   選股結果為程式依公開資料計算之估算指標（月線＝20日均線，乖離／趨勢／營收／EPS／籌碼／大戶人數皆取自公開資訊），非投資建議，請自行判斷風險；處置股／注意股標記僅反映查詢當下證交所公告。
 </footer>
 

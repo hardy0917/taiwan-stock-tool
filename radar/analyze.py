@@ -6,7 +6,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from .common import DATA_DIR, REPORT_DIR, ROOT, db, limit_up_price
+from .common import clean, DATA_DIR, REPORT_DIR, ROOT, db, limit_up_price
 from .fetch_data import BIG_BUY_NTD, FLIP_RATIO
 
 WINDOW = 60            # 近 60 個交易日
@@ -351,21 +351,6 @@ def fnum(x, nd=4):
     return round(float(x), nd)
 
 
-def clean(o):
-    """把 NaN/inf/numpy 型別轉成 JSON 可用的值。"""
-    if isinstance(o, dict):
-        return {k: clean(v) for k, v in o.items()}
-    if isinstance(o, (list, tuple)):
-        return [clean(v) for v in o]
-    if isinstance(o, (np.bool_, bool)):
-        return bool(o)
-    if isinstance(o, (np.integer,)):
-        return int(o)
-    if isinstance(o, (float, np.floating)):
-        return None if (math.isnan(o) or math.isinf(o)) else float(o)
-    return o
-
-
 def branch_rows(st, cls):
     s = st[st.cls == cls].sort_values(["n_known", "rate"], ascending=False)
     return [dict(branch=r.branch, branch_id=i, n=int(r.n), n_known=int(r.n_known), rate=fnum(r.rate),
@@ -483,7 +468,7 @@ def main():
         idx.parent.mkdir(exist_ok=True)
         idx.write_text("window.STOCK_PAGES = {};\n", encoding="utf-8")
     tpl = (ROOT / "report_template.html").read_text(encoding="utf-8")
-    blob = json.dumps(clean(data), ensure_ascii=False, allow_nan=False).replace("</", "<\\/")
+    blob = json.dumps(clean(data, None), ensure_ascii=False, allow_nan=False).replace("</", "<\\/")
     html = tpl.replace("/*__DATA__*/null", blob)
     out = REPORT_DIR / "index.html"
     out.write_text(html, encoding="utf-8")

@@ -30,6 +30,85 @@
   };
 
   // ---------- helpers ----------
+  function make(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
+  const textCell = (text, left) => {
+    const td = make("td");
+    if (left) td.style.textAlign = "left";
+    td.textContent = text;
+    return td;
+  };
+
+  // 一格一個數字的方塊：[[標題, 內容], …]，內容可以是 HTML
+  function refGrid(items) {
+    const grid = make("div", "ref-grid");
+    grid.innerHTML = items.map(([label, value]) => `<div class="ref-item"><div class="label">${label}</div><div class="value">${value}</div></div>`).join("");
+    return grid;
+  }
+
+  // 圖例的一項：色塊＋文字
+  function legendItem(color, text, cls = "swatch") {
+    const item = make("div", "item"), sw = make("span", cls);
+    sw.style.background = color;
+    item.append(sw, make("span", null, text));
+    return item;
+  }
+
+  // 在目前的視窗裡載入資料：先顯示載入中，拿到後把 build(data) 放進 target；build 回傳文字就當成訊息。
+  // 等待的時候使用者已經關掉或換了視窗，就什麼都不做。
+  async function loadInto(target, url, loading, build, failed = "載入失敗，請稍後再試") {
+    const page = modalBody.firstElementChild;
+    const say = (html) => { target.innerHTML = `<p class="empty">${html}</p>`; };
+    say(`<span class="spinner"></span>${loading}`);
+    try {
+      const data = await (await fetch(url)).json();
+      if (modalBody.firstElementChild !== page) return;
+      const content = build(data);
+      if (typeof content === "string") say(escapeHtml(content));
+      else target.replaceChildren(content);
+    } catch (err) {
+      console.error(err);
+      if (modalBody.firstElementChild === page) say(failed);
+    }
+  }
+
+  // 走勢圖上的分析按鈕：有選個股才 open(代號, 名稱)，沒有就提示
+  function onStockButton(id, title, open) {
+    $(id).addEventListener("click", () => {
+      if (!state.selectedIsIndex && state.selectedCode) { open(state.selectedCode, state.selectedName || state.selectedCode); return; }
+      const box = make("div");
+      box.appendChild(make("p", "empty", "請先從觀察清單、選股結果或漲跌排行點選一檔個股（不支援大盤指數）"));
+      openModal(title, box);
+    });
+  }
+
+  // 圖表共用的外框：透明底、格線、十字線。lightweight-charts 不會自己跟著容器變寬，這裡一起處理，remove() 時停掉
+  function baseChart(container, height, timeScale = {}, onWidth = null) {
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth, height,
+      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
+      grid: { vertLines: { color: cssVar("--gridline") }, horzLines: { color: cssVar("--gridline") } },
+      rightPriceScale: { borderColor: cssVar("--border") },
+      timeScale: { borderColor: cssVar("--border"), fixLeftEdge: true, fixRightEdge: true, ...timeScale }, // 滑到資料最左、最右就停住
+      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
+    });
+    const observer = new ResizeObserver((entries) => {
+      const w = entries[0].contentRect.width;
+      if (w <= 0) return;
+      chart.applyOptions({ width: w });
+      onWidth?.();
+    });
+    observer.observe(container);
+    const remove = chart.remove.bind(chart);
+    chart.remove = () => { observer.disconnect(); remove(); };
+    return chart;
+  }
+
   function saveWatchlist() {
     localStorage.setItem("watchlist", JSON.stringify(state.watchlist));
   }
@@ -83,23 +162,16 @@
     tilesEmptyEl.style.display = state.watchlist.length ? "none" : "block";
     for (const code of state.watchlist) {
       const q = state.quotes[code];
-      const tile = document.createElement("div");
-      tile.className = "tile" + (state.selectedCode === code ? " selected" : "");
+      const tile = make("div", "tile" + (state.selectedCode === code ? " selected" : ""));
       tile.dataset.code = code;
 
-      const codeEl = document.createElement("div");
-      codeEl.className = "code";
-      codeEl.textContent = code;
+      const codeEl = make("div", "code", code);
 
-      const nameEl = document.createElement("div");
-      nameEl.className = "name";
-      nameEl.textContent = q ? q.name : "讀取中…";
+      const nameEl = make("div", "name", q ? q.name : "讀取中…");
 
-      const priceEl = document.createElement("div");
-      priceEl.className = "price";
-      priceEl.textContent = q && q.price !== null ? fmtNum(q.price) : "-";
+      const priceEl = make("div", "price", q && q.price !== null ? fmtNum(q.price) : "-");
 
-      const deltaEl = document.createElement("div");
+      const deltaEl = make("div");
       if (q && q.change !== null) {
         deltaEl.className = "delta " + directionClass(q.change);
         deltaEl.textContent = `${directionArrow(q.change)} ${fmtNum(Math.abs(q.change))} (${fmtNum(Math.abs(q.changePct))}%)`;
@@ -108,9 +180,7 @@
         deltaEl.textContent = "-";
       }
 
-      const rmBtn = document.createElement("button");
-      rmBtn.className = "rm";
-      rmBtn.textContent = "✕";
+      const rmBtn = make("button", "rm", "✕");
       rmBtn.title = "移除";
       rmBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -160,16 +230,10 @@
       for (const { key, short } of INDEX_ORDER) {
         const idx = data[key];
         if (!idx || idx.price == null) continue;
-        const item = document.createElement("div");
-        item.className = "idx-item";
-        const nameEl = document.createElement("span");
-        nameEl.className = "idx-name";
-        nameEl.textContent = idx.session ? `${short}(${idx.session})` : short;
-        const priceEl = document.createElement("span");
-        priceEl.className = "idx-price";
-        priceEl.textContent = fmtNum(idx.price);
-        const chgEl = document.createElement("span");
-        chgEl.className = "idx-chg " + directionClass(idx.change_pct ?? 0);
+        const item = make("div", "idx-item");
+        const nameEl = make("span", "idx-name", idx.session ? `${short}(${idx.session})` : short);
+        const priceEl = make("span", "idx-price", fmtNum(idx.price));
+        const chgEl = make("span", "idx-chg " + directionClass(idx.change_pct ?? 0));
         chgEl.textContent = idx.change_pct != null
           ? `${directionArrow(idx.change_pct)} ${fmtNum(Math.abs(idx.change_pct))}%`
           : "-";
@@ -266,8 +330,7 @@
       active = -1;
       listEl.innerHTML = found.length ? "" : `<div class="empty-item">查無符合的代碼或名稱</div>`;
       for (const m of found) {
-        const item = document.createElement("div");
-        item.className = "item";
+        const item = make("div", "item");
         item.innerHTML = `<span class="code">${escapeHtml(m.code)}</span><span class="name">${escapeHtml(m.name)}</span>`;
         item.addEventListener("mousedown", (e) => {
           e.preventDefault(); // 避免 input 先觸發 blur 把清單關掉

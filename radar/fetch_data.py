@@ -3,7 +3,6 @@
 所有結果存在 data/cache.db，已抓過的不會重抓。
 """
 import datetime as dt
-import json
 import queue
 import re
 import threading
@@ -294,14 +293,15 @@ def ensure_zco0(con, days):
     _run_jobs(con, jobs, fetch_zco0_one, "單一分點")
 
 
-def ensure_taiex(con, start_year=2005):
-    """加權指數每日開高低收（證交所每月一頁），給「大盤抄底」的歷史比對用。"""
+def ensure_taiex(con):
+    """加權指數每日開高低收（證交所每月一頁），給選股方法判斷大盤在月線、季線的上面還是下面。"""
     have = {r[0] for r in con.execute("SELECT DISTINCT substr(date,1,7) FROM taiex")}
     # 月中抓過一次、之後隔了一段時間才再更新，那個月後半會缺，有缺交易日的月份要重抓
     have -= {r[0] for r in con.execute("SELECT DISTINCT substr(date,1,7) FROM days WHERE is_trading=1 AND date NOT IN (SELECT date FROM taiex)")}
     today = dt.date.today()
+    first = con.execute("SELECT MIN(date) FROM days").fetchone()[0]
     months = []
-    y, m = start_year, 1
+    y, m = (int(first[:4]) if first else today.year) - 1, 1   # 多抓一年，資料庫第一天就算得出季線
     while (y, m) <= (today.year, today.month):
         ym = f"{y}-{m:02d}"
         if ym not in have or (y, m) >= ((today - dt.timedelta(days=7)).year, (today - dt.timedelta(days=7)).month):

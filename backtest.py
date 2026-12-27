@@ -444,13 +444,19 @@ def _bollinger_band_series(closes, period=20, k=2):
     return out
 
 
-def run_backtest(code, timeframe="daily", months=24, days=30, strategy="ma_cross", params=None,
-                  initial_capital=100000.0, include_fee=True):
-    params = params or {}
-    if strategy not in BACKTEST_STRATEGIES:
+def _bad_request(timeframe, strategy=None):
+    if strategy is not None and strategy not in BACKTEST_STRATEGIES:
         return {"error": f"unknown strategy: {strategy}"}
     if timeframe not in ("daily", "60m", "5m"):
         return {"error": f"unknown timeframe: {timeframe}"}
+    return None
+
+
+def run_backtest(code, timeframe="daily", months=24, days=30, strategy="ma_cross", params=None,
+                  initial_capital=100000.0, include_fee=True):
+    params = params or {}
+    if bad := _bad_request(timeframe, strategy):
+        return bad
 
     dates, opens, highs, lows, closes, volumes = _fetch_backtest_series(code, timeframe, months, days)
 
@@ -504,8 +510,8 @@ def compare_backtest_strategies(code, timeframe="daily", months=24, days=30,
     方便使用者比較「這檔股票在這段期間、這個K線週期下，哪種策略打敗買進持有／
     哪種最差」——單純是歷史資料的排名比較，不是「哪種策略比較好」的通用結論，
     換一檔股票或換一段期間排名可能完全不同。"""
-    if timeframe not in ("daily", "60m", "5m"):
-        return {"error": f"unknown timeframe: {timeframe}"}
+    if bad := _bad_request(timeframe):
+        return bad
 
     dates, opens, highs, lows, closes, volumes = _fetch_backtest_series(code, timeframe, months, days)
     if not closes:
@@ -580,10 +586,8 @@ def optimize_strategy(code, strategy, timeframe="daily", months=24, days=30,
     參數」跟「原本的預設參數」誰的表現比較好——這才是比較誠實的驗證方式。
     即使測試期也贏了預設參數，也只代表「這組參數在這段歷史的測試期比較有效」，
     不保證真正的未來還會繼續有效，不是預測，更不是投資建議。"""
-    if strategy not in BACKTEST_STRATEGIES:
-        return {"error": f"unknown strategy: {strategy}"}
-    if timeframe not in ("daily", "60m", "5m"):
-        return {"error": f"unknown timeframe: {timeframe}"}
+    if bad := _bad_request(timeframe, strategy):
+        return bad
 
     dates, opens, highs, lows, closes, volumes = _fetch_backtest_series(code, timeframe, months, days)
     n = len(closes)
@@ -647,10 +651,8 @@ def run_live_signal(code, timeframe="daily", strategy="ma_cross", params=None, m
     算出策略目前的訊號——這是「如果現在這根K棒就這樣收，策略會怎麼判斷」的即時試算，
     正式訊號仍要等這根K棒真的收盤才算數，盤中價格隨時可能再變動。"""
     params = params or {}
-    if strategy not in BACKTEST_STRATEGIES:
-        return {"error": f"unknown strategy: {strategy}"}
-    if timeframe not in ("daily", "60m", "5m"):
-        return {"error": f"unknown timeframe: {timeframe}"}
+    if bad := _bad_request(timeframe, strategy):
+        return bad
 
     dates, opens, highs, lows, closes, volumes = _fetch_backtest_series(code, timeframe, months, days)
     if not closes:
