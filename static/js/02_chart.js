@@ -53,10 +53,7 @@
       const dateStr = toPoint.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
       chartMeta.appendChild(document.createTextNode(`最後收盤日 ${dateStr}：${fmtNum(toPoint.close)}　`));
     }
-    const span = document.createElement("span");
-    span.className = directionClass(pct);
-    span.textContent = `區間 ${directionArrow(pct)} ${fmtNum(Math.abs(pct))}%`;
-    chartMeta.appendChild(span);
+    chartMeta.appendChild(make("span", directionClass(pct), `區間 ${directionArrow(pct)} ${fmtNum(Math.abs(pct))}%`));
   }
 
   function parseHistoryRows(rows) {
@@ -168,66 +165,45 @@
     const legend = $("#chartLegend");
     legend.innerHTML = "";
 
-    const candleUp = document.createElement("div");
-    candleUp.className = "item";
-    const swUp = document.createElement("span");
-    swUp.className = "swatch block";
-    swUp.style.background = "var(--up)";
-    candleUp.append(swUp, document.createTextNode("上漲"));
-    legend.appendChild(candleUp);
-
-    const candleDown = document.createElement("div");
-    candleDown.className = "item";
-    const swDown = document.createElement("span");
-    swDown.className = "swatch block";
-    swDown.style.background = "var(--down)";
-    candleDown.append(swDown, document.createTextNode("下跌"));
-    legend.appendChild(candleDown);
-
-    for (const s of SERIES) {
-      const item = document.createElement("div");
-      item.className = "item";
-      const sw = document.createElement("span");
-      sw.className = "swatch";
-      sw.style.background = `var(${s.cssVar})`;
-      const label = document.createElement("span");
-      label.textContent = maLabel(s);
-      item.append(sw, label);
+    for (const [color, text] of [["var(--up)", "上漲"], ["var(--down)", "下跌"]]) {
+      const item = legendItem(color, "", "swatch block");
+      item.lastChild.replaceWith(text);
       legend.appendChild(item);
     }
-
+    for (const s of SERIES) legend.appendChild(legendItem(`var(${s.cssVar})`, maLabel(s)));
     if (state.showBollinger) {
-      const item = document.createElement("div");
-      item.className = "item";
-      const sw = document.createElement("span");
-      sw.className = "swatch";
-      sw.style.background = "var(--text-muted)";
-      sw.style.opacity = "0.85";
-      const label = document.createElement("span");
-      label.textContent = "布林通道（20,2）";
-      item.append(sw, label);
+      const item = legendItem("var(--text-muted)", "布林通道（20,2）");
+      item.firstChild.style.opacity = "0.85";
       legend.appendChild(item);
     }
 
     if (state.showFib && state.viewMode === "daily") {
       const fib = computeFib(priceChartPoints, state.months);
       const md = (d) => `${d.getMonth() + 1}/${d.getDate()}`;
-      const item = document.createElement("div");
-      item.className = "item";
-      const sw = document.createElement("span");
-      sw.className = "swatch";
-      sw.style.background = "var(--fib)";
-      const label = document.createElement("span");
-      label.textContent = !fib ? "費波納契：這個區間畫不出波段"
+      legend.appendChild(legendItem("var(--fib)", !fib ? "費波納契：這個區間畫不出波段"
         : fib.up ? `費波納契回檔（${md(fib.lowDate)} 低 ${fmtNum(fib.low)} → ${md(fib.highDate)} 高 ${fmtNum(fib.high)}）`
-        : `費波納契反彈（${md(fib.highDate)} 高 ${fmtNum(fib.high)} → ${md(fib.lowDate)} 低 ${fmtNum(fib.low)}）`;
-      item.append(sw, label);
-      legend.appendChild(item);
+        : `費波納契反彈（${md(fib.highDate)} 高 ${fmtNum(fib.high)} → ${md(fib.lowDate)} 低 ${fmtNum(fib.low)}）`));
     }
   }
 
   function toBusinessDay(d) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  // 滑鼠移到圖上時的提示框：fill(點) 把內容放進 tooltip，這裡管顯示、隱藏和左右位置
+  function showTooltip(chart, container, pointByTime, fill) {
+    chart.subscribeCrosshairMove((param) => {
+      const p = param.time && param.point && pointByTime.get(param.time);
+      tooltip.style.display = p ? "block" : "none";
+      if (!p) return;
+      tooltip.innerHTML = "";
+      fill(p);
+      const wrap = $("#chartWrap").getBoundingClientRect(), tw = tooltip.offsetWidth;
+      const x = container.getBoundingClientRect().left + param.point.x - wrap.left;
+      const left = param.point.x > container.clientWidth / 2 ? x - tw - 14 : x + 14;
+      tooltip.style.left = Math.max(4, Math.min(left, wrap.width - tw - 4)) + "px";
+      tooltip.style.top = "8px";
+    });
   }
 
   function drawChart(points) {
@@ -239,30 +215,18 @@
       return;
     }
 
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth,
-      height: 340,
-      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
-      grid: {
-        vertLines: { color: cssVar("--gridline") },
-        horzLines: { color: cssVar("--gridline") },
+    let drawnHidden = container.clientWidth === 0; // 畫圖時被別的彈窗蓋住：寬度是 0，月／年區間設不進去，露出來時再設一次
+    const chart = baseChart(container, 340, {
+      timeVisible: points[0].time != null, secondsVisible: false,
+      tickMarkFormatter: (time, type) => {
+        if (typeof time === "number") { // 分鐘K：換日的刻度寫日期，其他寫時間
+          const iso = new Date(time * 1000).toISOString();
+          return type <= 2 ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : iso.slice(11, 16);
+        }
+        const [, m, d] = time.split("-");
+        return `${parseInt(m, 10)}/${parseInt(d, 10)}`;
       },
-      rightPriceScale: { borderColor: cssVar("--border") },
-      timeScale: {
-        borderColor: cssVar("--border"),
-        timeVisible: points[0].time != null, secondsVisible: false,
-        fixLeftEdge: true, fixRightEdge: true, // 滑到資料最左/最右就不能再滑出空白區域
-        tickMarkFormatter: (time, type) => {
-          if (typeof time === "number") { // 分鐘K：換日的刻度寫日期，其他寫時間
-            const iso = new Date(time * 1000).toISOString();
-            return type <= 2 ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : iso.slice(11, 16);
-          }
-          const [, m, d] = time.split("-");
-          return `${parseInt(m, 10)}/${parseInt(d, 10)}`;
-        },
-      },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
-    });
+    }, () => { if (drawnHidden) { drawnHidden = false; applyDefaultRange(); } });
     priceChart = chart;
     priceChartPoints = points;
     chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.08, bottom: 0.28 } });
@@ -317,94 +281,46 @@
     drawSignalMarks();
 
     const pointByTime = new Map(points.map((p) => [pointTime(p), p]));
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time || !param.point) { tooltip.style.display = "none"; return; }
-      const p = pointByTime.get(param.time);
-      if (!p) { tooltip.style.display = "none"; return; }
-
-      tooltip.style.display = "block";
-      tooltip.innerHTML = "";
-      const dEl = document.createElement("div");
-      dEl.className = "t-date";
+    showTooltip(chart, container, pointByTime, (p) => {
+      const dEl = make("div", "t-date");
       dEl.textContent = p.time != null ? new Date(p.time * 1000).toISOString().slice(0, 16).replace("T", " ")
         : p.date.toLocaleDateString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit" });
       tooltip.appendChild(dEl);
 
-      const ohlcRow = document.createElement("div");
-      ohlcRow.className = "t-row";
+      const ohlcRow = make("div", "t-row");
       ohlcRow.style.gap = "10px";
       const dir = p.close > p.open ? 1 : p.close < p.open ? -1 : 0;
-      const ohlcEl = document.createElement("span");
-      ohlcEl.className = directionClass(dir);
-      ohlcEl.textContent = `開${fmtNum(p.open)} 高${fmtNum(p.high)} 低${fmtNum(p.low)} 收${fmtNum(p.close)}`;
-      ohlcRow.appendChild(ohlcEl);
+      ohlcRow.appendChild(make("span", directionClass(dir), `開${fmtNum(p.open)} 高${fmtNum(p.high)} 低${fmtNum(p.low)} 收${fmtNum(p.close)}`));
       tooltip.appendChild(ohlcRow);
 
       if (p.volume) {
-        const volRow = document.createElement("div");
-        volRow.className = "t-row";
-        const volEl = document.createElement("span");
-        volEl.className = "key";
-        volEl.textContent = `量 ${fmtVolume(p.volume)}`;
-        volRow.appendChild(volEl);
+        const volRow = make("div", "t-row");
+        volRow.appendChild(make("span", "key", `量 ${fmtVolume(p.volume)}`));
         tooltip.appendChild(volRow);
       }
 
       for (const s of SERIES) {
         const v = p[s.key];
         if (v == null) continue;
-        const row = document.createElement("div");
-        row.className = "t-row";
-        const keyEl = document.createElement("span");
-        keyEl.className = "key";
-        const sw = document.createElement("span");
-        sw.className = "swatch";
+        const row = make("div", "t-row");
+        const keyEl = make("span", "key");
+        const sw = make("span", "swatch");
         sw.style.background = `var(${s.cssVar})`;
-        const label = document.createElement("span");
-        label.textContent = maLabel(s);
+        const label = make("span", null, maLabel(s));
         keyEl.append(sw, label);
-        const valEl = document.createElement("span");
-        valEl.className = "val";
-        valEl.textContent = fmtNum(v);
+        const valEl = make("span", "val", fmtNum(v));
         row.append(keyEl, valEl);
         tooltip.appendChild(row);
       }
 
       if (state.showBollinger && p.bollUpper != null) {
-        const bollRow = document.createElement("div");
-        bollRow.className = "t-row";
-        const bollKey = document.createElement("span");
-        bollKey.className = "key";
-        bollKey.textContent = "布林上/下軌";
-        const bollVal = document.createElement("span");
-        bollVal.className = "val";
-        bollVal.textContent = `${fmtNum(p.bollUpper)} / ${fmtNum(p.bollLower)}`;
+        const bollRow = make("div", "t-row");
+        const bollKey = make("span", "key", "布林上/下軌");
+        const bollVal = make("span", "val", `${fmtNum(p.bollUpper)} / ${fmtNum(p.bollLower)}`);
         bollRow.append(bollKey, bollVal);
         tooltip.appendChild(bollRow);
       }
-
-      const wrapRect = $("#chartWrap").getBoundingClientRect();
-      const containerRect = container.getBoundingClientRect();
-      const screenX = containerRect.left + param.point.x - wrapRect.left;
-      const tw = tooltip.offsetWidth;
-      const onRightHalf = param.point.x > container.clientWidth / 2;
-      let left = onRightHalf ? screenX - tw - 14 : screenX + 14;
-      left = Math.max(4, Math.min(left, wrapRect.width - tw - 4));
-      tooltip.style.left = left + "px";
-      tooltip.style.top = "8px";
     });
-
-    // 容器寬度變動（例如視窗縮放）時跟著調整，lightweight-charts 不會自動感知 CSS resize
-    let drawnHidden = container.clientWidth === 0; // 畫圖時被別的彈窗蓋住：寬度是 0，月／年區間設不進去，露出來時再設一次
-    const resizeObserver = new ResizeObserver((entries) => {
-      const w = entries[0].contentRect.width;
-      if (w <= 0) return;
-      chart.applyOptions({ width: w });
-      if (drawnHidden) { drawnHidden = false; applyDefaultRange(); }
-    });
-    resizeObserver.observe(container);
-    const originalRemove = chart.remove.bind(chart);
-    chart.remove = () => { resizeObserver.disconnect(); originalRemove(); };
 
     // 深色／淺色介面切換時，canvas畫的顏色不會像CSS變數一樣自動更新，
     // 註冊一個「用同一批資料重畫一次」的函式，讓主題切換按鈕呼叫
@@ -515,9 +431,7 @@
     if (ma5 > ma20 && ma20 > ma60) { alignClass = "align-bull"; alignText = "均線多頭排列（週線 > 月線 > 季線）"; }
     else if (ma5 < ma20 && ma20 < ma60) { alignClass = "align-bear"; alignText = "均線空頭排列（週線 < 月線 < 季線）"; }
 
-    const badge = document.createElement("span");
-    badge.className = `align-badge ${alignClass}`;
-    badge.textContent = alignText;
+    const badge = make("span", `align-badge ${alignClass}`, alignText);
     panel.appendChild(badge);
 
     // 近期低點（近 20 個交易日）
@@ -528,8 +442,7 @@
     const chipBias20 = computeVolumeBias(points, 20);
 
     // 參考價位卡片
-    const refGrid = document.createElement("div");
-    refGrid.className = "ref-grid";
+    const refGrid = make("div", "ref-grid");
     const refs = [
       { label: "目前收盤", value: fmtNum(close) },
       { label: "週線（5日均線）", value: fmtNum(ma5) },
@@ -540,22 +453,16 @@
       { label: "近20日籌碼傾向", value: chipBiasLabel(chipBias20) },
     ];
     for (const r of refs) {
-      const item = document.createElement("div");
-      item.className = "ref-item";
-      const l = document.createElement("div");
-      l.className = "label";
-      l.textContent = r.label;
-      const v = document.createElement("div");
-      v.className = "value";
-      v.textContent = r.value;
+      const item = make("div", "ref-item");
+      const l = make("div", "label", r.label);
+      const v = make("div", "value", r.value);
       item.append(l, v);
       refGrid.appendChild(item);
     }
     panel.appendChild(refGrid);
 
     // 大戶（1,000張以上）持股人數 —— 集保股權分散表，每週更新，非同步補上
-    const holderNote = document.createElement("p");
-    holderNote.className = "note";
+    const holderNote = make("p", "note");
     holderNote.style.margin = "10px 0 0";
     holderNote.textContent = "大戶（1,000張以上）持股人數：載入中…";
     panel.appendChild(holderNote);
@@ -568,25 +475,17 @@
         }
         const chg = h.holders_1000_change;
         holderNote.textContent = "";
-        holderNote.appendChild(document.createTextNode("大戶（1,000張以上）持股人數："));
-        const strong = document.createElement("strong");
-        strong.textContent = `${h.holders_1000} 人`;
-        holderNote.appendChild(strong);
-        holderNote.appendChild(document.createTextNode(`（${h.report_date} 集保週報）`));
+        holderNote.append(document.createTextNode("大戶（1,000張以上）持股人數："), make("strong", null, `${h.holders_1000} 人`),
+          document.createTextNode(`（${h.report_date} 集保週報）`));
         if (chg != null) {
-          holderNote.appendChild(document.createTextNode(` （較上次 ${h.prev_report_date} `));
-          const chgSpan = document.createElement("span");
-          chgSpan.className = chg > 0 ? "pos" : chg < 0 ? "neg" : "flat";
-          chgSpan.textContent = `${chg > 0 ? "+" : ""}${chg} 人`;
-          holderNote.appendChild(chgSpan);
-          holderNote.appendChild(document.createTextNode("）"));
+          holderNote.append(document.createTextNode(` （較上次 ${h.prev_report_date} `),
+            make("span", chg > 0 ? "pos" : chg < 0 ? "neg" : "flat", `${chg > 0 ? "+" : ""}${chg} 人`), document.createTextNode("）"));
         } else {
           holderNote.appendChild(document.createTextNode("（集保每週五更新，這是本工具目前看到的最新一期，還沒跨過下一次更新，暫時沒有比較基準，不是資料錯誤）"));
         }
 
         if (chipBias20 != null && chipBias20 < -10 && chg != null && chg < 0) {
-          const warn = document.createElement("div");
-          warn.className = "align-badge align-bear";
+          const warn = make("div", "align-badge align-bear");
           warn.style.marginTop = "8px";
           warn.textContent = "⚠ 出貨風險提示：近20日量能偏空 + 大戶人數減少，留意乖離過大時追高風險";
           panel.insertBefore(warn, panel.children[1]);
@@ -596,10 +495,7 @@
 
     // 進出場點改由上方的「進出場訊號」面板負責（02b_signals.js，規則有回測過），這裡不再另外寫一套說法
 
-    const disclaimer = document.createElement("div");
-    disclaimer.className = "disclaimer";
-    disclaimer.textContent = "以上為根據歷史股價客觀計算之技術指標參考，非投資建議、亦非對未來走勢的預測，請自行評估風險。";
-    panel.appendChild(disclaimer);
+    panel.appendChild(make("div", "disclaimer", "以上為根據歷史股價客觀計算之技術指標參考，非投資建議、亦非對未來走勢的預測，請自行評估風險。"));
   }
 
   async function renderIntradayChart() {
@@ -645,18 +541,7 @@
     // 官方文件建議的「固定單一交易所時區」標準做法）。
     const toTimestamp = (timeStr) => Math.floor(new Date(`${tradeDate}T${timeStr}Z`).getTime() / 1000);
 
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth,
-      height: 340,
-      layout: { background: { color: "transparent" }, textColor: cssVar("--text-muted") },
-      grid: {
-        vertLines: { color: cssVar("--gridline") },
-        horzLines: { color: cssVar("--gridline") },
-      },
-      rightPriceScale: { borderColor: cssVar("--border") },
-      timeScale: { borderColor: cssVar("--border"), timeVisible: true, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Magnet },
-    });
+    const chart = baseChart(container, 340, { timeVisible: true, secondsVisible: false });
     priceChart = chart;
 
     const areaSeries = chart.addSeries(LightweightCharts.AreaSeries, {
@@ -676,42 +561,12 @@
     chart.timeScale().fitContent();
 
     const pointByTime = new Map(points.map((p) => [toTimestamp(p.time), p]));
-    chart.subscribeCrosshairMove((param) => {
-      if (!param.time || !param.point) { tooltip.style.display = "none"; return; }
-      const p = pointByTime.get(param.time);
-      if (!p) { tooltip.style.display = "none"; return; }
-
-      tooltip.style.display = "block";
-      tooltip.innerHTML = "";
-      const dEl = document.createElement("div");
-      dEl.className = "t-date";
-      dEl.textContent = p.time.slice(0, 5);
-      const vEl = document.createElement("div");
-      vEl.className = "t-row";
-      const valSpan = document.createElement("span");
-      valSpan.className = "val";
-      valSpan.textContent = fmtNum(p.price);
-      vEl.appendChild(valSpan);
+    showTooltip(chart, container, pointByTime, (p) => {
+      const dEl = make("div", "t-date", p.time.slice(0, 5));
+      const vEl = make("div", "t-row");
+      vEl.appendChild(make("span", "val", fmtNum(p.price)));
       tooltip.append(dEl, vEl);
-
-      const wrapRect = $("#chartWrap").getBoundingClientRect();
-      const containerRect = container.getBoundingClientRect();
-      const screenX = containerRect.left + param.point.x - wrapRect.left;
-      const tw = tooltip.offsetWidth;
-      const onRightHalf = param.point.x > container.clientWidth / 2;
-      let left = onRightHalf ? screenX - tw - 14 : screenX + 14;
-      left = Math.max(4, Math.min(left, wrapRect.width - tw - 4));
-      tooltip.style.left = left + "px";
-      tooltip.style.top = "8px";
     });
-
-    const resizeObserver = new ResizeObserver((entries) => {
-      const w = entries[0].contentRect.width;
-      if (w > 0) chart.applyOptions({ width: w });
-    });
-    resizeObserver.observe(container);
-    const originalRemove = chart.remove.bind(chart);
-    chart.remove = () => { resizeObserver.disconnect(); originalRemove(); };
 
     priceChartRedraw = () => renderIntradayChart();
     activeChartRedraws.add(priceChartRedraw);
@@ -720,10 +575,7 @@
     const base = data.prev_close || points[0].price;
     const pct = ((last.price - base) / base) * 100;
     chartMeta.innerHTML = "";
-    const span = document.createElement("span");
-    span.className = directionClass(pct);
-    span.textContent = `${directionArrow(pct)} ${fmtNum(Math.abs(pct))}%（較昨收，資料來源 Yahoo Finance，每 30 秒更新一次快取）`;
-    chartMeta.appendChild(span);
+    chartMeta.appendChild(make("span", directionClass(pct), `${directionArrow(pct)} ${fmtNum(Math.abs(pct))}%（較昨收，資料來源 Yahoo Finance，每 30 秒更新一次快取）`));
   }
 
   // keepList：從清單點進來的，關掉走勢圖要回到清單，才能一檔一檔看

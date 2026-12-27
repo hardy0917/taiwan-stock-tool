@@ -46,8 +46,8 @@
       box.appendChild(make("p", "page-note", `${scanDay(d.start)} 開始正式記名單，目前只有 ${live.summary.n} 筆，還太少。下面先看之前 60 天往回補算的成績：規則是看過這段行情才定的，只能參考，不能當證明。`));
     }
     if (!s.n) {
-      box.appendChild(make("div", "empty", `${scanDay(d.start)} 開始記名單，目前記了 ${g.days} 天${s.wait ? `，有 ${s.wait} 檔等下一個交易日開盤進場` : "，還沒有股票進場"}。`));
-      box.appendChild(make("p", "sig-note muted", "之後每天收盤會自動記下新名單、更新賺賠。網站沒開的日子，下次打開會補記。"));
+      box.append(make("div", "empty", `${scanDay(d.start)} 開始記名單，目前記了 ${g.days} 天${s.wait ? `，有 ${s.wait} 檔等下一個交易日開盤進場` : "，還沒有股票進場"}。`),
+        make("p", "sig-note muted", "之後每天收盤會自動記下新名單、更新賺賠。網站沒開的日子，下次打開會補記。"));
       return;
     }
 

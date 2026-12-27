@@ -63,22 +63,15 @@
   }
 
   function buildHistRows(histogram, maxCount, isLow) {
-    const wrap = document.createElement("div");
+    const wrap = make("div");
     for (const item of histogram) {
-      const row = document.createElement("div");
-      row.className = "hist-row";
-      const label = document.createElement("div");
-      label.className = "hist-label";
-      label.textContent = item.period;
-      const track = document.createElement("div");
-      track.className = "hist-track";
-      const fill = document.createElement("div");
-      fill.className = "hist-fill" + (isLow ? " low" : "");
+      const row = make("div", "hist-row");
+      const label = make("div", "hist-label", item.period);
+      const track = make("div", "hist-track");
+      const fill = make("div", "hist-fill" + (isLow ? " low" : ""));
       fill.style.width = maxCount > 0 ? `${(item.count / maxCount) * 100}%` : "0%";
       track.appendChild(fill);
-      const count = document.createElement("div");
-      count.className = "hist-count";
-      count.textContent = item.count;
+      const count = make("div", "hist-count", item.count);
       row.append(label, track, count);
       wrap.appendChild(row);
     }
@@ -86,11 +79,9 @@
   }
 
   function buildIntradayPatternContent(data, code, name) {
-    const wrap = document.createElement("div");
-    wrap.className = "pattern-modal";
+    const wrap = make("div", "pattern-modal");
 
-    const note = document.createElement("p");
-    note.className = "note";
+    const note = make("p", "note");
     note.innerHTML =
       `以下是 <strong>${escapeHtml(name)}（${escapeHtml(code)}）近 ${data.days_analyzed} 個交易日</strong>的日內走勢統計整理——` +
       `全部是「過去已經發生過的事」的客觀彙整，<strong>不是對明天的預測，也不保證未來會重複同樣模式</strong>。` +
@@ -98,83 +89,40 @@
     wrap.appendChild(note);
 
     if (!data.avg_path || !data.avg_path.length) {
-      const empty = document.createElement("p");
-      empty.className = "empty";
-      empty.textContent = "資料不足，無法統計（可能是新上市或近期交易日太少）";
-      wrap.appendChild(empty);
+      wrap.appendChild(make("p", "empty", "資料不足，無法統計（可能是新上市或近期交易日太少）"));
       return wrap;
     }
 
-    const h1 = document.createElement("h4");
-    h1.textContent = "平均日內走勢（灰色區間＝每日高低變異範圍）";
-    wrap.appendChild(h1);
-    const chartWrap = document.createElement("div");
-    chartWrap.className = "pattern-svg-wrap";
+    wrap.appendChild(make("h4", null, "平均日內走勢（灰色區間＝每日高低變異範圍）"));
+    const chartWrap = make("div", "pattern-svg-wrap");
     chartWrap.appendChild(buildPatternSvgChart(data.avg_path));
     wrap.appendChild(chartWrap);
 
-    const h2 = document.createElement("h4");
-    h2.textContent = "當日最高點常出現的時段";
-    wrap.appendChild(h2);
+    wrap.appendChild(make("h4", null, "當日最高點常出現的時段"));
     const maxHighCount = Math.max(...data.high_time_histogram.map((h) => h.count), 1);
     wrap.appendChild(buildHistRows(data.high_time_histogram, maxHighCount, false));
 
-    const h3 = document.createElement("h4");
-    h3.textContent = "當日最低點常出現的時段";
-    wrap.appendChild(h3);
+    wrap.appendChild(make("h4", null, "當日最低點常出現的時段"));
     const maxLowCount = Math.max(...data.low_time_histogram.map((h) => h.count), 1);
     wrap.appendChild(buildHistRows(data.low_time_histogram, maxLowCount, true));
 
-    const h4 = document.createElement("h4");
-    h4.textContent = "開盤跳空與回補";
-    wrap.appendChild(h4);
+    wrap.appendChild(make("h4", null, "開盤跳空與回補"));
     const g = data.gap_stats;
-    const grid = document.createElement("div");
-    grid.className = "ref-grid";
-    const items = [
+    wrap.appendChild(refGrid([
       ["跳空上漲天數", `${g.gap_up_days} 天`],
       ["跳空上漲當日回補比例", g.gap_up_filled_pct != null ? `${g.gap_up_filled_pct}%` : "-"],
       ["跳空下跌天數", `${g.gap_down_days} 天`],
       ["跳空下跌當日回補比例", g.gap_down_filled_pct != null ? `${g.gap_down_filled_pct}%` : "-"],
       ["平均跳空幅度", g.avg_abs_gap_pct != null ? `${g.avg_abs_gap_pct}%` : "-"],
-    ];
-    for (const [label, value] of items) {
-      const item = document.createElement("div");
-      item.className = "ref-item";
-      item.innerHTML = `<div class="label">${label}</div><div class="value">${value}</div>`;
-      grid.appendChild(item);
-    }
-    wrap.appendChild(grid);
+    ]));
 
     return wrap;
   }
 
-  $("#intradayPatternBtn").addEventListener("click", async () => {
-    const container = document.createElement("div");
-    if (state.selectedIsIndex || !state.selectedCode) {
-      container.innerHTML = `<p class="empty">請先從觀察清單或選股結果點選一檔個股（指數目前不支援此分析）</p>`;
-      openModal("日內模式分析", container);
-      return;
-    }
-    const code = state.selectedCode;
-    const name = state.selectedName || code;
-    container.innerHTML = `<p class="empty"><span class="spinner"></span>統計近20個交易日資料中…</p>`;
-    openModal(`日內模式分析：${name}（${code}）`, container);
-    try {
-      const res = await fetch(`/api/intraday_pattern?code=${encodeURIComponent(code)}`);
-      const data = await res.json();
-      if (modalBody.firstElementChild !== container) return; // 使用者已關閉或切換
-      container.innerHTML = "";
-      if (data.error) {
-        container.innerHTML = `<p class="empty">查無足夠的日內資料，無法統計</p>`;
-        return;
-      }
-      container.appendChild(buildIntradayPatternContent(data, code, name));
-    } catch (err) {
-      console.error(err);
-      if (modalBody.firstElementChild === container) {
-        container.innerHTML = `<p class="empty">載入失敗，請稍後再試</p>`;
-      }
-    }
+  onStockButton("#intradayPatternBtn", "日內模式分析", (code, name) => {
+    const box = make("div");
+    openModal(`日內模式分析：${name}（${code}）`, box);
+    loadInto(box, `/api/intraday_pattern?code=${encodeURIComponent(code)}`, "統計近20個交易日資料中…",
+      (d) => (d.error ? "查無足夠的日內資料，無法統計" : buildIntradayPatternContent(d, code, name)));
   });
 

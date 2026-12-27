@@ -34,8 +34,7 @@
 
   function buildQuantContent(q) {
     const r = q.risk, close = q.close;
-    const wrap = document.createElement("div");
-    wrap.className = "fundamentals-modal quant-modal";
+    const wrap = make("div", "fundamentals-modal quant-modal");
     const range = (h) => {
       const m = q.range[String(h)], s = r.vol_d == null ? null : r.vol_d * Math.sqrt(h);
       return s == null || !m.ok ? "-" : `${fmtNum(close * (1 + m.lo * s))} ～ ${fmtNum(close * (1 + m.hi * s))}`;
@@ -87,29 +86,9 @@
     return wrap;
   }
 
-  async function openQuant(code, name) {
-    const container = document.createElement("div");
-    container.innerHTML = `<p class="empty"><span class="spinner"></span>載入中…</p>`;
-    openModal(`量化評估：${name}`, container);
-    const show = (el) => { if (modalBody.firstElementChild === container) container.replaceChildren(el); };
-    const message = (text) => { const p = document.createElement("p"); p.className = "empty"; p.textContent = text; return p; };
-    try {
-      const res = await fetch(`/radar/api/quant?code=${encodeURIComponent(code)}`);
-      const data = await res.json();
-      show(data.ok ? buildQuantContent(data) : message(data.error || "載入失敗，請稍後再試"));
-    } catch (err) {
-      console.error(err);
-      show(message("載入失敗，請稍後再試"));
-    }
-  }
-
-  $("#quantBtn").addEventListener("click", () => {
-    if (state.selectedIsIndex || !state.selectedCode) {
-      const p = document.createElement("div");
-      p.innerHTML = `<p class="empty">請先點選一檔個股（不支援大盤指數）</p>`;
-      openModal("量化評估", p);
-      return;
-    }
-    openQuant(state.selectedCode, state.selectedName || state.selectedCode);
+  onStockButton("#quantBtn", "量化評估", (code, name) => {
+    const box = make("div");
+    openModal(`量化評估：${name}`, box);
+    loadInto(box, `/radar/api/quant?code=${encodeURIComponent(code)}`, "載入中…", (d) => (d.ok ? buildQuantContent(d) : d.error || "載入失敗，請稍後再試"));
   });
 

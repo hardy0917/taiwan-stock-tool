@@ -3,16 +3,13 @@
 日內模式統計、股票代碼目錄、全市場快照。全部是原始資料的抓取與格式轉換，
 不含任何選股/評分邏輯。
 """
-import json
-import re
 import threading
 import time
 import urllib.parse
-import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from app_core import HEADERS, fetch_json, safe_float, throttled_urlopen
+from app_core import fetch_json, safe_float
 
 
 def parse_mis_quote(raw):
@@ -159,43 +156,30 @@ def fetch_sox_index():
     return fetch_yahoo_quote("^SOX", "費城半導體指數")
 
 
-_TXF_MONTH = re.compile(r"TXF[A-L]\d-[FM]")  # 台指期月合約（F 日盤、M 夜盤）；TXF-S、TXF-P 是加權指數現貨，不是期貨
+# 期交所的報價網站要過機器人檢查，程式讀不到，所以改讀鉅亨網的公開報價
+_CNYES_URL = "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWF:TXF:FUTURES,TWS:TSE01:INDEX"
+_TAIPEI = timezone(timedelta(hours=8))
 
 
-def _txf_near_month(market_type):
-    """近月台指期報價，market_type："0" 日盤、"1" 夜盤。清單依到期月排序，取第一個有成交價的。"""
-    req = urllib.request.Request(
-        "https://mis.taifex.com.tw/futures/api/getQuoteList",
-        data=json.dumps({"MarketType": market_type, "SymbolType": "F", "KindID": "1"}).encode("ascii"),
-        headers={**HEADERS, "Content-Type": "application/json"},
-    )
-    with throttled_urlopen(req, timeout=10) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    quotes = ((data.get("RtData") or {}).get("QuoteList")) or []
-    return next((q for q in quotes if _TXF_MONTH.fullmatch(q.get("SymbolID") or "") and safe_float(q.get("CLastPrice"))), None)
+def fetch_txf_quote():
+    """近月台指期和加權指數。每個都有 price、open、ref（漲跌的基準：期貨是前一天結算價，指數是昨收）、ts（成交時間）；
+    windows 是「目前這個交易日」的交易時段 [[開始, 結束], …]，最後一段是日盤，前面是它的夜盤。"""
+    out = {}
+    for q in fetch_json(_CNYES_URL, ttl=15)["data"]:
+        out["txf" if "TXF" in q["0"] else "taiex"] = {
+            "price": safe_float(q.get("6")), "open": safe_float(q.get("19")), "ref": safe_float(q.get("21")),
+            "change": safe_float(q.get("11")), "change_pct": safe_float(q.get("56")), "ts": q.get("200007"), "windows": q.get("800003") or []}
+    return out
 
 
-def fetch_txf_futures(now=None):
-    """台指期近月合約：日盤開盤到夜盤開盤前（08:45～15:00）給日盤，其餘時間給夜盤。
-    當天沒有日盤（假日）或夜盤還沒成交時，改用另一個時段的最新成交。"""
-    now = now or datetime.now(timezone(timedelta(hours=8)))
-    is_day = (8, 45) <= (now.hour, now.minute) < (15, 0)
+def fetch_txf_futures():
+    """台指期近月合約最新成交價：日盤時段給日盤，其餘時間給最近一次夜盤。"""
     try:
-        q = _txf_near_month("0") if is_day else _txf_near_month("1")
-        if is_day and (not q or q.get("CDate") != now.strftime("%Y%m%d")):
-            night = _txf_near_month("1")
-            if night:
-                q, is_day = night, False
-        elif not is_day and not q:
-            q, is_day = _txf_near_month("0"), True
-        if not q:
-            return None
-        price, prev_close = safe_float(q.get("CLastPrice")), safe_float(q.get("CRefPrice"))
-        change = round(price - prev_close, 2) if prev_close else None
-        change_pct = round(change / prev_close * 100, 2) if change is not None else None
-        session = "日盤" if is_day else "夜盤"
-        return {"name": f"台指期近月（{session}）", "price": price, "prev_close": prev_close,
-                "change": change, "change_pct": change_pct, "time": q.get("CTime"), "session": session}
+        q = fetch_txf_quote()["txf"]
+        at = datetime.fromtimestamp(q["ts"], _TAIPEI)
+        session = "日盤" if (8, 45) <= (at.hour, at.minute) < (15, 0) else "夜盤"
+        return {"name": f"台指期近月（{session}）", "price": q["price"], "prev_close": q["ref"], "change": q["change"],
+                "change_pct": q["change_pct"], "time": at.strftime("%H:%M:%S"), "session": session}
     except Exception:
         return None
 

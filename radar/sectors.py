@@ -11,8 +11,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from .common import REPORT_DIR, ROOT, db
-from .stock import clean
+from .common import clean, REPORT_DIR, ROOT, db
 
 MIN_AMT = 5e7       # 只算 20 日均成交額 5,000 萬以上的股票
 MIN_N = 5           # 族群至少要 5 檔，不然一檔大漲就衝上第一名

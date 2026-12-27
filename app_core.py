@@ -26,66 +26,21 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; TaiwanStockTool/1.0)"}
 # 證交所 CDN 擋掉），比個別模組各自控制併發數更可靠，因為所有來源都共用同一個上限。
 OUTBOUND_CONCURRENCY = int(os.environ.get("TST_OUTBOUND_CONCURRENCY", "10"))
 _outbound_semaphore = threading.Semaphore(OUTBOUND_CONCURRENCY)
-_outbound_stats_lock = threading.Lock()
-_outbound_stats = {"total": 0, "current": 0, "peak": 0}
-
-
-def get_outbound_stats():
-    """對外請求的統計數字（累計次數／目前飛行中／歷史尖峰），只給本機驗證用
-    （TST_DEBUG_STATS=1 時定期印出），不對外開放成 API。"""
-    with _outbound_stats_lock:
-        return dict(_outbound_stats)
-
-
-class throttled_urlopen:
-    """跟 urllib.request.urlopen 用法一樣（with 區塊拿到 response），但受全域流量閥保護。
-    給沒有走 fetch_json/fetch_text 的少數地方用（例如自己發 POST 的 fetch_txf_futures），
-    讓「所有對外請求都經過同一個閥門」這件事沒有例外。"""
-
-    def __init__(self, req, timeout=15):
-        self.req = req
-        self.timeout = timeout
-        self._resp = None
-
-    def __enter__(self):
-        _outbound_semaphore.acquire()
-        with _outbound_stats_lock:
-            _outbound_stats["total"] += 1
-            _outbound_stats["current"] += 1
-            _outbound_stats["peak"] = max(_outbound_stats["peak"], _outbound_stats["current"])
-        try:
-            self._resp = urllib.request.urlopen(self.req, timeout=self.timeout)
-            return self._resp
-        except Exception:
-            self._release()
-            raise
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if self._resp is not None:
-            self._resp.close()
-        self._release()
-
-    def _release(self):
-        with _outbound_stats_lock:
-            _outbound_stats["current"] -= 1
-        _outbound_semaphore.release()
 
 
 @contextmanager
 def outbound_slot():
-    """給不是用 urllib 的程式用（radar/ 用 requests 連線重用抓券商網站），
-    一樣要先拿到全域流量閥才能對外連線。"""
-    _outbound_semaphore.acquire()
-    with _outbound_stats_lock:
-        _outbound_stats["total"] += 1
-        _outbound_stats["current"] += 1
-        _outbound_stats["peak"] = max(_outbound_stats["peak"], _outbound_stats["current"])
-    try:
+    """拿到全域流量閥才能對外連線。不是用 urllib 的程式（radar/ 用 requests）直接用這個。"""
+    with _outbound_semaphore:
         yield
-    finally:
-        with _outbound_stats_lock:
-            _outbound_stats["current"] -= 1
-        _outbound_semaphore.release()
+
+
+@contextmanager
+def throttled_urlopen(req, timeout=15):
+    """跟 urllib.request.urlopen 用法一樣，但受全域流量閥保護。給沒有走 fetch_json／fetch_text 的少數地方用
+    （例如 daily_store 要自己處理逾時），讓所有對外請求都經過同一個閥門。"""
+    with outbound_slot(), urllib.request.urlopen(req, timeout=timeout) as resp:
+        yield resp
 
 
 # ---------- URL 快取（LRU 上限 + single-flight） ----------

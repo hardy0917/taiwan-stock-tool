@@ -162,7 +162,7 @@ function init(){
       else { busy = false; $('findmsg').textContent = j.error; }
     }).catch(err => { busy = false; $('findmsg').textContent = '產生失敗：' + err; });
   };
-  const qs = new URLSearchParams(location.search).get('q');  // 從個股頁、抄底頁跳過來
+  const qs = new URLSearchParams(location.search).get('q');  // 從個股頁跳過來
   if (qs) { $('q').value = qs; $('find').requestSubmit(); }
 }
 

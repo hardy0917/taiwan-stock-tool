@@ -15,9 +15,8 @@ import numpy as np
 import pandas as pd
 
 from . import methods
-from .common import REPORT_DIR, db
+from .common import clean, REPORT_DIR, db
 from .common import ROOT as TPL_DIR
-from .stock import clean
 
 COST = 0.006
 MIN_AMT = 3e7     # 20 日均成交額 3,000 萬以上

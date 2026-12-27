@@ -1,7 +1,6 @@
   // ---------- 今日做多訊號掃描（觀察清單） ----------
   function buildLongScanContainer() {
-    const wrap = document.createElement("div");
-    wrap.className = "backtest-modal";
+    const wrap = make("div", "backtest-modal");
     wrap.innerHTML = `
       <div class="bt-form">
         <div class="bt-field">
@@ -36,14 +35,13 @@
   }
 
   function buildLongScanTable(results) {
-    const wrap = document.createElement("div");
-    const note = document.createElement("p");
-    note.className = "note";
+    const wrap = make("div");
+    const note = make("p", "note");
     note.innerHTML = `共掃描 ${results.length} 檔。「可進場」代表：策略觸發買進訊號、目前空手（不是加碼）、且近5日平均量通過流動性門檻。` +
       `這是規則式的即時試算，盤中價格還會變動，正式訊號要等這根K棒收盤才算數，<strong>不構成投資建議</strong>。`;
     wrap.appendChild(note);
 
-    const table = document.createElement("table");
+    const table = make("table");
     table.innerHTML = `
       <thead><tr><th>代碼</th><th>名稱</th><th>訊號</th><th>近5日均量(張)</th><th>建議</th></tr></thead>
       <tbody>
@@ -78,7 +76,7 @@
 
   $("#longScanBtn").addEventListener("click", () => {
     if (!state.watchlist.length) {
-      const container = document.createElement("div");
+      const container = make("div");
       container.innerHTML = `<p class="empty">觀察清單是空的，先加入幾檔股票再來掃描</p>`;
       openModal("今日做多訊號掃描", container);
       return;
@@ -86,27 +84,10 @@
     const container = buildLongScanContainer();
     openModal("今日做多訊號掃描（觀察清單）", container);
 
-    container.querySelector("#lsRunBtn").addEventListener("click", async () => {
-      const resultsEl = container.querySelector("#lsResults");
-      const params = new URLSearchParams({
-        codes: state.watchlist.join(","),
-        strategy: container.querySelector("#lsStrategy").value,
-        timeframe: container.querySelector("#lsTimeframe").value,
-        min_volume_lots: container.querySelector("#lsMinVolume").value,
-      });
-      resultsEl.innerHTML = `<p class="empty"><span class="spinner"></span>掃描中…（逐檔即時判斷，稍等一下）</p>`;
-      try {
-        const res = await fetch(`/api/backtest_scan?${params.toString()}`);
-        const data = await res.json();
-        if (modalBody.firstElementChild !== container) return;
-        resultsEl.innerHTML = "";
-        resultsEl.appendChild(buildLongScanTable(data.results || []));
-      } catch (err) {
-        console.error(err);
-        if (modalBody.firstElementChild === container) {
-          resultsEl.innerHTML = `<p class="empty">掃描失敗，請稍後再試</p>`;
-        }
-      }
-    });
+    const value = (id) => container.querySelector(id).value;
+    container.querySelector("#lsRunBtn").addEventListener("click", () => loadInto(
+      container.querySelector("#lsResults"),
+      `/api/backtest_scan?${new URLSearchParams({ codes: state.watchlist.join(","), strategy: value("#lsStrategy"), timeframe: value("#lsTimeframe"), min_volume_lots: value("#lsMinVolume") })}`,
+      "掃描中…（逐檔即時判斷，稍等一下）", (d) => buildLongScanTable(d.results || []), "掃描失敗，請稍後再試"));
   });
 

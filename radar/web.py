@@ -93,12 +93,11 @@ def _signature():
 
 def run_update(force=False):
     """抓新資料 → 有變才重算所有頁面。"""
-    from . import analyze, bottom, fetch_data, quant, sectors, stock, strategy
+    from . import analyze, fetch_data, quant, sectors, stock, strategy
     from .common import DATA_DIR, REPORT_DIR
     state_path = DATA_DIR / "build_state.json"
     steps = [("抓最新行情與分點資料", lambda: fetch_data.update(UPDATE_DAYS)),
              ("分析隔日沖分點、當沖觀察名單", analyze.main),
-             ("抄底雷達", bottom.main),
              ("族群強度", sectors.main),
              ("個股量化評估", quant.main),
              ("策略選股", strategy.main),

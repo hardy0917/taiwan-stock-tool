@@ -26,6 +26,7 @@ import fundamentals
 import holders
 import key_news
 import market_bottom
+import market_forecast
 import screeners
 
 STATE_FILE = BASE_DIR / "scheduler_state.json"
@@ -54,6 +55,7 @@ _JOBS = [
     ("key_news", lambda: key_news.fetch_key_news(
         market_data.fetch_stock_directory(), market_data.fetch_stock_day_all()), 900),
     ("market_bottom", lambda: market_bottom.get_market_bottom(), 300),
+    ("market_forecast", lambda: market_forecast.get_forecast(), 60),
     ("screener_default", lambda: screeners.run_screener(
         boll_level_threshold=5.0, trend_days=10, long_term=False, min_trade_value=30_000_000), 1800),
     ("institutional_default", lambda: screeners.run_institutional_screener(

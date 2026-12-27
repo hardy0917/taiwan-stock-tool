@@ -65,58 +65,41 @@ def _save_snapshot_file(path, snapshots):
         atomic_write_json(path, snapshots)
 
 
-def _fetch_institutional_day_full(date_str):
-    """單一交易日、全市場三大法人買賣超（T86），回傳 dict: code -> {...}。
-    遇到假日或還沒公佈（當天盤後才會更新）時，證交所會回傳 stat != "OK"，
-    這種情況視為「這天沒有資料」，回傳 None 讓呼叫端跳過這天。"""
-    url = f"https://www.twse.com.tw/rwd/zh/fund/T86?response=json&date={date_str}&selectType=ALL"
+def _tpex_date(date_str):
+    return urllib.parse.quote(f"{date_str[:4]}/{date_str[4:6]}/{date_str[6:]}")
+
+
+def _day_table(url, index, columns, width):
+    """抓某一天全市場的表，回傳 {代號: {欄位: 數字}}。上市、上櫃的欄位順序不同，用 columns（欄位 → 第幾欄）對照。
+    假日或還沒公布（證交所 stat 不是 OK、櫃買沒有表格）回傳 None，呼叫端會跳過這天。
+    index：第幾張表；None 是證交所 T86 那種直接放在 data 的。"""
     try:
         data = _fetch_json_with_retry(url, INSTITUTIONAL_TTL)
     except Exception:
         return None
-    if data.get("stat") != "OK":
+    if "twse.com.tw" in url and data.get("stat") != "OK":
         return None
-    out = {}
-    for row in data.get("data", []):
-        if len(row) < 19:
-            continue
-        code = row[0].strip()
-        out[code] = {
-            "foreign_net": safe_float(row[4]),      # 外資及陸資買賣超（不含外資自營商）——一般俗稱的「外資買賣超」
-            "foreign_dealer_net": safe_float(row[7]),  # 外資自營商買賣超（金額通常很小，多數股票是0）
-            "trust_net": safe_float(row[10]),         # 投信買賣超
-            "dealer_net": safe_float(row[11]),        # 自營商買賣超合計（自行買賣+避險）
-            "total_net": safe_float(row[18]),         # 三大法人合計買賣超
-        }
-    return out
+    if index is None:
+        rows = data.get("data", [])
+    else:
+        tables = data.get("tables") or []
+        if len(tables) <= index:
+            return None
+        rows = tables[index].get("data") or []
+    return {row[0].strip(): {k: safe_float(row[i]) for k, i in columns.items()} for row in rows if len(row) >= width}
+
+
+def _fetch_institutional_day_full(date_str):
+    """某一天全市場三大法人買賣超，上市（T86）。foreign_net 是外資及陸資（不含外資自營商），foreign_dealer_net 是外資自營商
+    （多數股票是 0），dealer_net 是自營商合計（自行買賣＋避險），total_net 是三大法人合計。"""
+    return _day_table(f"https://www.twse.com.tw/rwd/zh/fund/T86?response=json&date={date_str}&selectType=ALL", None,
+                      {"foreign_net": 4, "foreign_dealer_net": 7, "trust_net": 10, "dealer_net": 11, "total_net": 18}, 19)
 
 
 def _fetch_institutional_day_full_tpex(date_str):
-    """單一交易日、全市場三大法人買賣超，上櫃（TPEx）版本——T86 只有上市（TWSE）股票，
-    上櫃股票（例如信昌電 6173）要改查櫃買中心自己的等價端點，欄位順序跟 T86 不一樣。"""
-    date_param = urllib.parse.quote(f"{date_str[:4]}/{date_str[4:6]}/{date_str[6:]}")
-    url = f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date={date_param}&id=&response=json"
-    try:
-        data = _fetch_json_with_retry(url, INSTITUTIONAL_TTL)
-    except Exception:
-        return None
-    tables = data.get("tables") or []
-    if not tables:
-        return None
-    rows = tables[0].get("data") or []
-    out = {}
-    for row in rows:
-        if len(row) < 24:
-            continue
-        code = row[0].strip()
-        out[code] = {
-            "foreign_net": safe_float(row[10]),      # 外資合計（含外資自營商）買賣超
-            "foreign_dealer_net": safe_float(row[7]),  # 外資自營商買賣超
-            "trust_net": safe_float(row[13]),         # 投信買賣超
-            "dealer_net": safe_float(row[22]),        # 自營商買賣超合計（自行買賣+避險）
-            "total_net": safe_float(row[23]),         # 三大法人合計買賣超
-        }
-    return out
+    """同上，上櫃版。這裡的 foreign_net 是外資合計（含外資自營商）。"""
+    return _day_table(f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date={_tpex_date(date_str)}&id=&response=json", 0,
+                      {"foreign_net": 10, "foreign_dealer_net": 7, "trust_net": 13, "dealer_net": 22, "total_net": 23}, 24)
 
 
 def _recent_weekdays(n):
@@ -298,76 +281,33 @@ def _fetch_institutional_streaks_impl(lookback_days):
     return out
 
 
+def _margin_detail(cell, keys):
+    """keys：買進、賣出、餘額、前日餘額、限額（融資），放空、餘額、前日餘額、限額（融券）在哪一欄。"""
+    names = ("margin_buy", "margin_sell", "margin_balance", "margin_prev_balance", "margin_limit",
+             "short_buy", "short_balance", "short_prev_balance", "short_limit")
+    out = {name: safe_float(cell(k)) for name, k in zip(names, keys)}
+    for side in ("margin", "short"):
+        limit, balance = out[f"{side}_limit"], out[f"{side}_balance"]
+        out[f"{side}_usage_pct"] = round(balance / limit * 100, 1) if limit and limit > 0 and balance is not None else None
+    return out
+
+
 def _fetch_margin_detail_twse(code):
-    """融資融券完整資料，上市（TWSE）版本。"""
-    url = "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"
-    data = _fetch_json_with_retry(url, MARGIN_TTL)
-    for row in data:
-        if row.get("股票代號") == code:
-            margin_limit = safe_float(row.get("融資限額"))
-            margin_balance = safe_float(row.get("融資今日餘額"))
-            short_limit = safe_float(row.get("融券限額"))
-            short_balance = safe_float(row.get("融券今日餘額"))
-            return {
-                "margin_buy": safe_float(row.get("融資買進")),
-                "margin_sell": safe_float(row.get("融資賣出")),
-                "margin_balance": margin_balance,
-                "margin_prev_balance": safe_float(row.get("融資前日餘額")),
-                "margin_limit": margin_limit,
-                "margin_usage_pct": (
-                    round(margin_balance / margin_limit * 100, 1)
-                    if margin_limit and margin_limit > 0 and margin_balance is not None else None
-                ),
-                "short_buy": safe_float(row.get("融券賣出")),  # 融券的「賣」是放空建倉，欄位語意本來就跟融資相反
-                "short_balance": short_balance,
-                "short_prev_balance": safe_float(row.get("融券前日餘額")),
-                "short_limit": short_limit,
-                "short_usage_pct": (
-                    round(short_balance / short_limit * 100, 1)
-                    if short_limit and short_limit > 0 and short_balance is not None else None
-                ),
-            }
-    return None
+    """融資融券完整資料，上市。融券的「賣」是放空建倉，意思跟融資相反。"""
+    data = _fetch_json_with_retry("https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN", MARGIN_TTL)
+    row = next((r for r in data if r.get("股票代號") == code), None)
+    return row and _margin_detail(row.get, ("融資買進", "融資賣出", "融資今日餘額", "融資前日餘額", "融資限額", "融券賣出", "融券今日餘額", "融券前日餘額", "融券限額"))
 
 
 def _fetch_margin_detail_tpex(code):
-    """融資融券完整資料，上櫃（TPEx）版本——欄位名稱、單位（都是張）都跟 TWSE 不同，
-    不帶 date 參數時櫃買中心會自動回傳最新一個交易日的資料，跟 TWSE 那支端點行為一致。"""
-    url = "https://www.tpex.org.tw/www/zh-tw/margin/balance?type=Daily&id=&response=json"
+    """融資融券完整資料，上櫃。不帶日期時，櫃買中心會給最新一個交易日。"""
     try:
-        data = _fetch_json_with_retry(url, MARGIN_TTL)
+        data = _fetch_json_with_retry("https://www.tpex.org.tw/www/zh-tw/margin/balance?type=Daily&id=&response=json", MARGIN_TTL)
     except Exception:
         return None
-    tables = data.get("tables") or []
-    if not tables:
-        return None
-    for row in tables[0].get("data") or []:
-        if len(row) < 18 or row[0].strip() != code:
-            continue
-        margin_limit = safe_float(row[9])
-        margin_balance = safe_float(row[6])
-        short_limit = safe_float(row[17])
-        short_balance = safe_float(row[14])
-        return {
-            "margin_buy": safe_float(row[3]),
-            "margin_sell": safe_float(row[4]),
-            "margin_balance": margin_balance,
-            "margin_prev_balance": safe_float(row[2]),
-            "margin_limit": margin_limit,
-            "margin_usage_pct": (
-                round(margin_balance / margin_limit * 100, 1)
-                if margin_limit and margin_limit > 0 and margin_balance is not None else None
-            ),
-            "short_buy": safe_float(row[11]),
-            "short_balance": short_balance,
-            "short_prev_balance": safe_float(row[10]),
-            "short_limit": short_limit,
-            "short_usage_pct": (
-                round(short_balance / short_limit * 100, 1)
-                if short_limit and short_limit > 0 and short_balance is not None else None
-            ),
-        }
-    return None
+    rows = (data.get("tables") or [{}])[0].get("data") or []
+    row = next((r for r in rows if len(r) >= 18 and r[0].strip() == code), None)
+    return row and _margin_detail(row.__getitem__, (3, 4, 6, 2, 9, 11, 14, 10, 17))
 
 
 def fetch_margin_detail(code):
@@ -376,81 +316,29 @@ def fetch_margin_detail(code):
     return _fetch_margin_detail_twse(code) or _fetch_margin_detail_tpex(code)
 
 
+def _margin_day(url, index, columns, width):
+    """某一天全市場的融資融券，餘額增減用當天和前一天的餘額相減。"""
+    day = _day_table(url, index, columns, width)
+    for r in (day or {}).values():
+        for side in ("margin", "short"):
+            prev, now = r.pop(f"{side}_prev"), r[f"{side}_balance"]
+            r[f"{side}_change"] = now - prev if now is not None and prev is not None else None
+    return day
+
+
+# short_open：融券賣出（放空建倉），short_cover：融券買進（回補）
 def _fetch_margin_day_full_twse(date_str):
-    """單一交易日、全市場融資融券餘額，上市（TWSE）版本——跟 fetch_margin_detail 用的
-    openapi.twse.com.tw 端點不同，那支不支援查歷史日期（帶 date 參數也永遠回傳最新一天），
-    這裡改用證交所網站自己在用的舊式端點，才能像 T86 一樣逐日查到過去的資料。"""
-    url = f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={date_str}&selectType=ALL&response=json"
-    try:
-        data = _fetch_json_with_retry(url, INSTITUTIONAL_TTL)
-    except Exception:
-        return None
-    if data.get("stat") != "OK":
-        return None
-    tables = data.get("tables") or []
-    if len(tables) < 2:
-        return None
-    out = {}
-    for row in tables[1].get("data") or []:
-        if len(row) < 14:
-            continue
-        code = row[0].strip()
-        margin_balance = safe_float(row[6])
-        margin_prev_balance = safe_float(row[5])
-        short_balance = safe_float(row[12])
-        short_prev_balance = safe_float(row[11])
-        out[code] = {
-            "margin_buy": safe_float(row[2]),
-            "margin_sell": safe_float(row[3]),
-            "margin_balance": margin_balance,
-            "margin_change": (
-                margin_balance - margin_prev_balance if margin_balance is not None and margin_prev_balance is not None else None
-            ),
-            "short_open": safe_float(row[9]),    # 融券賣出＝放空建倉
-            "short_cover": safe_float(row[8]),   # 融券買進＝回補平倉
-            "short_balance": short_balance,
-            "short_change": (
-                short_balance - short_prev_balance if short_balance is not None and short_prev_balance is not None else None
-            ),
-        }
-    return out
+    """上市。fetch_margin_detail 用的開放資料只給最新一天，要查過去的日子得用證交所網站自己在用的這個端點。"""
+    return _margin_day(f"https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?date={date_str}&selectType=ALL&response=json", 1,
+                       {"margin_buy": 2, "margin_sell": 3, "margin_balance": 6, "margin_prev": 5,
+                        "short_open": 9, "short_cover": 8, "short_balance": 12, "short_prev": 11}, 14)
 
 
 def _fetch_margin_day_full_tpex(date_str):
-    """單一交易日、全市場融資融券餘額，上櫃（TPEx）版本，欄位順序跟 TWSE 不同。"""
-    date_param = urllib.parse.quote(f"{date_str[:4]}/{date_str[4:6]}/{date_str[6:]}")
-    url = f"https://www.tpex.org.tw/www/zh-tw/margin/balance?type=Daily&date={date_param}&id=&response=json"
-    try:
-        data = _fetch_json_with_retry(url, INSTITUTIONAL_TTL)
-    except Exception:
-        return None
-    tables = data.get("tables") or []
-    if not tables:
-        return None
-    out = {}
-    for row in tables[0].get("data") or []:
-        if len(row) < 18:
-            continue
-        code = row[0].strip()
-        margin_balance = safe_float(row[6])
-        margin_prev_balance = safe_float(row[2])
-        short_balance = safe_float(row[14])
-        short_prev_balance = safe_float(row[10])
-        out[code] = {
-            "margin_buy": safe_float(row[3]),
-            "margin_sell": safe_float(row[4]),
-            "margin_balance": margin_balance,
-            "margin_change": (
-                margin_balance - margin_prev_balance if margin_balance is not None and margin_prev_balance is not None else None
-            ),
-            "short_open": safe_float(row[11]),   # 券賣＝放空建倉
-            "short_cover": safe_float(row[12]),  # 券買＝回補平倉
-            "short_balance": short_balance,
-            "short_change": (
-                short_balance - short_prev_balance if short_balance is not None and short_prev_balance is not None else None
-            ),
-        }
-    return out
+    """上櫃，欄位順序不同。"""
+    return _margin_day(f"https://www.tpex.org.tw/www/zh-tw/margin/balance?type=Daily&date={_tpex_date(date_str)}&id=&response=json", 0,
+                       {"margin_buy": 3, "margin_sell": 4, "margin_balance": 6, "margin_prev": 2,
+                        "short_open": 11, "short_cover": 12, "short_balance": 14, "short_prev": 10}, 18)
 
 
 def fetch_stock_margin_history(code, days=20, max_calendar_days=None):
